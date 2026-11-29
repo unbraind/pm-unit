@@ -2,9 +2,9 @@ import { isItemAlreadyExistsError } from '@unbrained/pm-cli/sdk';
 import { capable } from './host.ts';
 import type { Host, Snapshot } from './host.ts';
 import { insist, UnitRefusal, refusal } from './errors.ts';
-import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema } from './schema.ts';
-import type { QuantitySet, Quantity, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, PartitionDeclaration } from './schema.ts';
-import { readState, normalizeQuantity, quantity, convert, incompatibility, order, evaluate, units, expressionDeclaration, validatePartition } from './kernel.ts';
+import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
+import type { QuantitySet, Quantity, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
+import { readState, normalizeQuantity, quantity, convert, incompatibility, order, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands } from './kernel.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
   /** Canonical native identity. */
@@ -73,14 +73,14 @@ export async function createQuantitySet(host: Host, raw: CreateQuantitySetInput)
   } catch (error) { throw refusal(error); }
 }
 /** Append validated immutable content before one shared native CAS and replay receipt. */
-function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclarePartitionInputSchema.parse>) {
+function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclareDomainInputSchema.parse>) {
   if ('declaration' in input) {
     const declaration = input.declaration;
     insist(!(state.declarations ?? []).some(row => row.declaration_id === declaration.declaration_id), 'operation_conflict', 'Immutable declaration identity already exists', 'Use the original replay key or a new reviewed identity');
-    validatePartition(state, declaration);
+    validateDeclaration(state, declaration);
     state.version = 2; state.declarations = [...(state.declarations ?? []), declaration];
     // Admission previews the authorized addition through the shared evaluator, so an unusable declaration refuses before the durable write or any declaration, replay or version upgrade is consumed.
-    evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
+    if (declaration.kind === 'disjoint_partition') evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
     return { identity: declaration.declaration_id, content: declaration };
   }
   let next: Quantity;
@@ -96,7 +96,7 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
   return { identity: next.quantity_id, content: next };
 }
 /** Shared native CAS mutation; commutative observation additions retry at most three times. */
-async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclarePartitionInputSchema.parse>, kind: 'record' | 'derive' | 'declare'): Promise<UnitMutationReceipt> {
+async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclareDomainInputSchema.parse>, kind: 'record' | 'derive' | 'declare'): Promise<UnitMutationReceipt> {
   try {
     for (let attempt = 1; attempt <= 3; attempt++) {
       const snapshot = await readQuantitySet(host, input.id); await boundary(host, 'after_read'); const normalized = { ...input, id: snapshot.id };
@@ -123,6 +123,10 @@ export async function recordQuantity(host: Host, raw: RecordQuantityInput): Prom
 export async function deriveQuantity(host: Host, raw: DeriveQuantityInput): Promise<UnitMutationReceipt> { return mutate(host, parse(DeriveQuantityInputSchema, raw), 'derive'); }
 /** Persist a reviewed disjoint partition with native CAS and durable replay identity. */
 export async function declarePartition(host: Host, raw: DeclarePartitionInput): Promise<UnitMutationReceipt> { return mutate(host, parse(DeclarePartitionInputSchema, raw), 'declare'); }
+/** Commit a reviewed semantic mapping or partition using the same native append and replay path. */
+export async function declareDomain(host: Host, raw: DeclareDomainInput): Promise<UnitMutationReceipt> {
+  return mutate(host, parse(DeclareDomainInputSchema, raw), 'declare');
+}
 /** Read-only conversion keeps meaning, population, uncertainty and provenance intact. */
 export async function convertQuantity(host: Host, raw: ConvertQuantityInput) {
   const input = parse(ConvertQuantityInputSchema, raw); const owner = await readQuantitySet(host, input.id); const q = quantity(owner.state, input.quantity);
@@ -134,7 +138,8 @@ export async function convertQuantity(host: Host, raw: ConvertQuantityInput) {
 /** Order declared contexts, optionally across windows, retaining constants and both windows. */
 export async function compareQuantities(host: Host, raw: CompareQuantitiesInput) {
   const input = parse(CompareQuantitiesInputSchema, raw); const owner = await readQuantitySet(host, input.id); const left = quantity(owner.state, input.left); const right = quantity(owner.state, input.right); const contextMismatch = incompatibility(left, right);
-  const mismatch = input.across_windows && contextMismatch === 'window_mismatch' ? null : contextMismatch;
+  const declaration = input.declaration_id === undefined ? undefined : reviewedOperands(owner.state, input.declaration_id, input.left, input.right, 'compare');
+  const mismatch = (input.across_windows && contextMismatch === 'window_mismatch') || declaration !== undefined ? null : contextMismatch;
   const missing = [left, right].filter(q => q.value === null).map(q => q.quantity_id);
   let ordering = mismatch !== null || missing.length > 0 ? null : order(left.value!, convert(right.value!, right.unit_code, left.unit_code));
   let intervalReason: string | null = null;
@@ -147,12 +152,12 @@ export async function compareQuantities(host: Host, raw: CompareQuantitiesInput)
   }
   return { owner_id: owner.id, revision: owner.revision, usable: ordering !== null, comparison: ordering === null ? 'not_comparable' as const : 'comparable' as const, ordering, reason: mismatch ?? (missing.length > 0 ? 'unknown_operand' : intervalReason), missing_ids: missing,
     left, right,
-    comparison_witness: { across_windows: input.across_windows, left_time_window: left.time_window, right_time_window: right.time_window,
+    comparison_witness: { ...(declaration ? { declaration } : {}), across_windows: input.across_windows, left_time_window: left.time_window, right_time_window: right.time_window,
       held_constant: contextMismatch === null || contextMismatch === 'window_mismatch' ? { subject_ref: left.subject_ref, population_key: left.population_key, population_digest: left.population_digest, semantic_kind: left.semantic_kind, dimension: units[left.unit_code].dimension } : null },
     remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : ordering === null ? 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals' : 'Retain source witnesses; numerical agreement does not verify the source claim' };
 }
 /** Complete transitive dependency witness; never truncates operands or denominators. */
-export function explanation(state: QuantitySet, key: string, seen = new Set<string>()): { quantity: Quantity; derivation: QuantitySet['derivations'][number] | null; dependencies: Quantity[]; derivation_witnesses: DerivationWitness[]; declarations?: PartitionDeclaration[] } {
+export function explanation(state: QuantitySet, key: string, seen = new Set<string>()): { quantity: Quantity; derivation: QuantitySet['derivations'][number] | null; dependencies: Quantity[]; derivation_witnesses: DerivationWitness[]; declarations?: DomainDeclaration[] } {
   const quantities = new Map<string, Quantity>(); const derivations = new Map<string, QuantitySet['derivations'][number]>(); const visiting = new Set(seen);
   const source = new Map(state.observations.map(value => [value.quantity_id, value])); const formulas = new Map<string, QuantitySet['derivations'][number]>();
   for (const row of state.derivations) { const value = row.quantity; source.set(value.quantity_id, value); formulas.set(value.quantity_id, row); }

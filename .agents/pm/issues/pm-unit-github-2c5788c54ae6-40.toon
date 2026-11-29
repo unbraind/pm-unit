@@ -6,8 +6,36 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#40","github_author:unbraind"
 created_at: "2026-11-24T19:11:45Z"
-updated_at: "2026-11-26T12:47:26.401Z"
+updated_at: "2026-11-29T09:04:15.282Z"
 author: pm-github
+comments[5]{created_at,author,text}:
+  "2026-11-29T08:21:42.303Z",codex-agent,"Baseline aceaa39 has no public domain declaration operation. Its strict partition schema rejects a reviewed semantic mapping, and capability admission succeeds with authorization and owner snapshot explicitly false. Run 45436158753 retained a verified candidate but failed npm OIDC preflight; the public registry still lists version 2026.11.6 without dist.attestations. Implement pinned semantic mappings for comparison and subtraction, exercise real independent provider clients, and verify the caller-side release contract. Publication needs owner action."
+  "2026-11-29T08:30:17.322Z",codex-agent,"Semantic declaration, provider and release planner fixtures now pass separately (5, 3 and 8 tests). The injected fixture authorizes an owner on two independently opened native SDK sessions. The installed continuation planner blob matches the caller commit byte-for-byte (a158c3da7b902cd21214ecbdb0e90729891e379d). Owner publication is tracked separately in #46."
+  "2026-11-29T08:53:32.393Z",codex-agent,"Release revert proofs: in three disposable copies of the installed continuation planner, independently allowed queued protection checks, removed the ambiguous-attempt refusal, and disabled archive content/integrity binding. In every case the package caller-reconciliation test exited 1 with ERR_ASSERTION; the unchanged planner passed 1/1. These tests exercise recovery locally. Successful npm OIDC publication remains an owner action in #46."
+  "2026-11-29T08:58:39.042Z",codex-agent,"Behavioral revert proof: node test/revert.acceptance.ts --domains-only passed. Seven independent removals produced the expected test failures: CLI mapping selection, forward-only direction, shared context checks, provider authorization, selected-owner snapshot, native CAS for the injected writer race, and scheduled release reconciliation. The runner restored the implementation and passed the domain, provider and release-workflow suites. All 20 selected test files passed in the preceding linked run."
+  "2026-11-29T09:04:08.584Z",codex-agent,"Pinned pm test --run --progress passed all 3 linked commands. Targeted Node tests passed 114/114 across 20 files (including privacy and 500 seeded sequences). Seven package mutations failed as expected; restored tests passed. Three additional planner reverts failed independently. Packed install passed 1/1, using one 41-file tarball with SHA-256 1028a16f1e89b2166aa5db39b2008543955d097e401c6af5b33aa50b7577fd28. Each of npm/Node and Bun ran 36 CLI commands plus typed SDK journeys with Git absent. Typecheck, lint, 97 documented declarations, zero clone pairs across 52 sources, identity/privacy and the release attestation check passed. The full coverage and release gates are delegated to CI. Owner evidence and npm trusted publishing are tracked in #46."
+files[12]{path,scope}:
+  index.ts,project
+  src/api.ts,project
+  src/commands.ts,project
+  src/host.ts,project
+  src/kernel.ts,project
+  src/output.ts,project
+  src/schema.ts,project
+  test/domain.test.ts,project
+  test/install.acceptance.ts,project
+  test/providers.test.ts,project
+  test/release-workflow.test.ts,project
+  test/revert.acceptance.ts,project
+tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/ci-tiers.test.ts test/concurrency.test.ts test/contracts.test.ts test/conversion-boundary.test.ts test/core.test.ts test/corpus-privacy.test.ts test/corpus-review.test.ts test/cross-window.test.ts test/domain.test.ts test/edge.test.ts test/model.test.ts test/partition-process.test.ts test/partition-public.test.ts test/partitions.test.ts test/providers.test.ts test/real-data.test.ts test/release-workflow.test.ts test/revert-failure.test.ts test/tracker-metadata.test.ts test/workflow.test.ts,project,2400,codex-agent,"2026-11-29T08:30:38.328Z",local_mutation,feat/domain-declarations-and-provider-conformance
+  node test/revert.acceptance.ts --domains-only,project,1800,codex-agent,"2026-11-29T08:30:47.095Z",local_mutation,feat/domain-declarations-and-provider-conformance
+  "npm run test:install",project,1800,codex-agent,"2026-11-29T08:30:51.710Z",local_mutation,feat/domain-declarations-and-provider-conformance
+docs[4]{path,scope}:
+  ARCHITECTURE.md,project
+  docs/release-caller-rollout.md,project
+  docs/review-status.md,project
+  README.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-11-24T19:11:45Z"

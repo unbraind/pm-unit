@@ -1,0 +1,86 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { PmClient } from '@unbrained/pm-cli/sdk/core';
+import {
+  createDirectoryHost, createQuantitySet, readQuantitySet, recordQuantity, UnitRefusal,
+} from '../dist/index.js';
+import type { Host } from '../dist/index.js';
+import { persistedSchemaPort } from '../dist/src/host.js';
+import { fixture, hasCode, historyEvents, observation } from './helpers.ts';
+
+/** The caller injects an owner-scoped port backed by its own independent native SDK session. */
+function scopedHost(pmRoot: string, author: string, owner: string): Host {
+  const port = persistedSchemaPort(new PmClient({ pmRoot, cwd: pmRoot, author, noExtensions: true }));
+  /** Enforce the caller's owner policy before entering the native port. */
+  function authorize(id: string | undefined) {
+    if (id !== owner) throw new UnitRefusal('permission_denied', 'Owner outside the authorized scope');
+  }
+  return {
+    capabilities: { provider: 'scoped-sdk', native_item_cas: true, create_if_absent: true, authorized: true, owner_snapshot: true },
+    client: {
+      get(id, options) { authorize(id); return port.get(id, options); },
+      create(options) { authorize(options?.id); return port.create(options); },
+      update(id, options) { authorize(id); return port.update(id, options); },
+      readItemRevision(id) { authorize(id); return port.readItemRevision(id); },
+      withExpectedItemRevisions(guards, update) {
+        for (const guard of guards) authorize(guard.id);
+        return port.withExpectedItemRevisions(guards, update);
+      },
+      listAllComplete() { throw new UnitRefusal('permission_denied', 'Only selected owner reads are authorized'); },
+    },
+  };
+}
+
+for (const provider of ['directory', 'injected'] as const) test(`${provider} provider conformance preserves guarded writes under concurrent writers`, async t => {
+  // Provision schema using a separate native owner before handing out scoped clients.
+  const { pmRoot, birth } = await fixture(t);
+  const id = 'corpus-conformance';
+  const make = provider === 'directory' ? createDirectoryHost : scopedHost;
+  const first = make(pmRoot, 'first', id);
+  const second = make(pmRoot, 'second', id);
+  const input = { ...birth, id };
+  const created = await createQuantitySet(first, input);
+  assert.equal((await createQuantitySet(second, input)).replayed, true);
+  await assert.rejects(createQuantitySet(second, { ...input, op: 'collision' }), hasCode('operation_conflict'));
+
+  // Both clients must have read the same revision before either native guard runs.
+  let arrivals = 0;
+  let release!: () => void;
+  const both = new Promise<void>(resolve => { release = resolve; });
+  first.boundary = second.boundary = async step => {
+    if (step !== 'before_update') return;
+    if (++arrivals === 2) release();
+    await both;
+  };
+  const receipts = await Promise.all([first, second].map((host, i) => recordQuantity(host, {
+    id, op: 'write-' + i, revision: created.revision, quantity: observation('q' + i),
+  })));
+  assert.deepEqual(receipts.map(receipt => receipt.attempts).sort(), [1, 2]);
+  assert.equal(await historyEvents(pmRoot, id), 3);
+  const owner = await readQuantitySet(second, id);
+  assert.equal(owner.revision, (await first.client.readItemRevision(id)).item_hash);
+  assert.deepEqual(owner.state.observations.map(q => q.quantity_id).sort(), ['q0', 'q1']);
+  assert.deepEqual(owner.state.operations.slice(1).map(row => row.result_digest).sort(), receipts.map(row => row.result_digest).sort());
+  await assert.rejects(recordQuantity(first, { id, op: 'stale', revision: created.revision, quantity: observation('stale') }), hasCode('revision_conflict'));
+  if (provider === 'injected') {
+    await assert.rejects(readQuantitySet(first, birth.id), hasCode('permission_denied'));
+    await assert.rejects(createQuantitySet(first, { ...birth, id: 'corpus-foreign' }), hasCode('permission_denied'));
+  }
+  assert.equal((await readQuantitySet(first, id)).revision, owner.revision);
+});
+
+test('missing provider atomicity authorization or snapshot refuses before storage access', async t => {
+  const { host, id, birth } = await fixture(t, false);
+  for (const key of ['native_item_cas', 'create_if_absent', 'authorized', 'owner_snapshot'] as const) {
+    for (const value of [false, undefined, 'true']) {
+      const unsupported: Host = {
+        ...host, capabilities: { ...host.capabilities, [key]: value },
+        get client(): Host['client'] { return assert.fail('Entered storage'); },
+        async prepareCreate() { assert.fail('Provisioned schema'); },
+      };
+      await assert.rejects(readQuantitySet(unsupported, id), hasCode('backend_unsupported'));
+      await assert.rejects(createQuantitySet(unsupported, birth), hasCode('backend_unsupported'));
+    }
+  }
+  await assert.rejects(readQuantitySet({ ...host, capabilities: undefined } as unknown as Host, id), hasCode('backend_unsupported'));
+});

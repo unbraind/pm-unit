@@ -1,5 +1,8 @@
 /** Contracts owned by callers while the released workflow owns release execution. */
 import assert from 'node:assert/strict';
+import { createHash } from 'node:crypto';
+import { decideReleaseContinuation, releaseConfigDigest, releaseDigest, verifyReleaseHandoff } from '../node_modules/pm-ops/dist/release-continuation.js';
+import type { ContinuationEvidence, ReleaseCandidate } from '../node_modules/pm-ops/dist/release-continuation.js';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
@@ -69,4 +72,43 @@ test('package-owned approval and preparation inputs are preserved', () => {
   "release-enabled": "${{ github.ref == 'refs/heads/main' && vars.PM_RELEASE_APPROVED == 'true' }}",
   "node-version": "22.19.0"
 });
+});
+
+test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate', () => {
+  const { uses, with: inputs, permissions } = caller.jobs.release;
+  const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+  assert.equal(permissions['id-token'], 'write');
+  assert.ok(inputs['reconcile-only'].toString().includes(caller.on.schedule[1].cron));
+  const repository = 'unbraind/pm-unit', workflow = '.github/workflows/release.yml';
+  const baseSha = 'a'.repeat(40), headSha = 'b'.repeat(40), merged = 'c'.repeat(40);
+  const notes = Buffer.from('Dependency update'), bytes = Buffer.from('verified package fixture');
+  const candidate: ReleaseCandidate = {
+    schema: 1, repository, defaultBranch: 'main', baseSha, headSha, tree: 'd'.repeat(40),
+    workflow, version: '2026.11.29', tag: 'v2026.11.29', packageName: manifest.name,
+    notesSha256: releaseDigest(notes), packageSha256: releaseDigest(bytes),
+    packageIntegrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64'),
+    cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: manifest.devDependencies['pm-ops'],
+    toolsSha: uses.split('@')[1], configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
+  };
+  const evidence: ContinuationEvidence = {
+    repository, defaultBranch: 'main', workflow, configDigest: candidate.configDigest,
+    mainSha: baseSha, triggerSha: baseSha, mergedTree: candidate.tree, mergedParents: [baseSha],
+    pr: { number: 1, author: 'github-actions[bot]', repository, headRepository: repository, base: 'main',
+      branch: 'release/' + candidate.version, head: headSha, state: 'open', merged: false, mergedSha: null },
+    run: { repository, branch: 'main', sha: baseSha, workflow, event: 'schedule', conclusion: 'success', attempt: 1 },
+    artifactAvailable: true, requiredChecks: ['QUEUED'], reviewDecision: '', version: candidate.version,
+    tagSha: null, releaseSha: null, registry: 'absent', attempted: false, publishedToday: false,
+  };
+  assert.equal(decideReleaseContinuation(candidate, evidence), 'pending');
+  const protectedMerge = { ...evidence, mainSha: merged, triggerSha: merged,
+    pr: { ...evidence.pr, merged: true, state: 'closed', mergedSha: merged } };
+  assert.throws(() => decideReleaseContinuation(candidate, protectedMerge), /protection proof/);
+  const green = { ...protectedMerge, requiredChecks: ['SUCCESS'] };
+  assert.equal(decideReleaseContinuation(candidate, green), 'publish');
+  assert.throws(() => decideReleaseContinuation(candidate, { ...green, attempted: true }), /ambiguous/);
+  assert.throws(() => decideReleaseContinuation(candidate, { ...green, artifactAvailable: false }), /artifact/);
+  assert.throws(() => decideReleaseContinuation(candidate, { ...green, run: { ...green.run, conclusion: 'failure' } }), /artifact/);
+  assert.equal(decideReleaseContinuation(candidate, { ...green, attempted: true, registry: 'verified' }), 'recover');
+  verifyReleaseHandoff(candidate, JSON.stringify(candidate), notes, bytes);
+  assert.throws(() => verifyReleaseHandoff(candidate, JSON.stringify(candidate), notes, Buffer.from('changed')), /Stale package artifact/);
 });

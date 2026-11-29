@@ -1,0 +1,191 @@
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import type { TestContext } from 'node:test';
+import { createExtensionTestHarness, decodeToon } from '@unbrained/pm-cli/sdk/testing';
+import extension, {
+  compareQuantities, declareDomain, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
+  quantityPacket, readQuantitySet, readState, recordQuantity, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal,
+} from '../dist/index.js';
+import type { Host, Quantity, SemanticCompatibility, UnitResult } from '../dist/index.js';
+import { fixture, hasCode, historyEvents, request } from './helpers.ts';
+
+/** Pin two observed labels and a separate review source on a real owner. */
+async function mappingFixture(t: TestContext, right: Partial<Quantity> = {}) {
+  const context = await fixture(t);
+  const { host, id } = context;
+  await recordQuantity(host, await request(host, id, 'left'));
+  await recordQuantity(host, await request(host, id, 'right', {
+    semantic_kind: 'elapsed_duration', value: { numerator: '1', denominator: '1' }, unit_code: 'min', ...right,
+  }));
+  const { revision, state } = await readQuantitySet(host, id);
+  const [left] = state.observations;
+  const declaration: SemanticCompatibility = {
+    version: 1, declaration_id: 'review', kind: 'semantic_compatibility', direction: 'forward',
+    operands: state.observations.map(q => ({ quantity_id: q.quantity_id, digest: digest(q) })),
+    population_key: left.population_key, population_digest: left.population_digest,
+    reviewed_by: 'reviewer', reviewed_at: '2026-11-28T00:00:00Z', rationale: 'Both sources measure the same elapsed duration.',
+    evidence: [{ item_id: 'review-source', item_hash: digest('review'), field_pointer: '/body' }],
+  };
+  return { ...context, input: { id, op: 'review', revision, declaration } };
+}
+
+test('reviewed semantic mapping scopes exact comparison and subtraction to its pinned operands and direction', async t => {
+  const { host, id, input, pmRoot } = await mappingFixture(t);
+  const query = { id, left: 'left', right: 'right' };
+  assert.equal((await compareQuantities(host, query)).reason, 'semantic_mismatch');
+  const receipt = await declareDomain(host, input);
+  assert.equal(receipt.result.digest, digest(input.declaration));
+  assert.equal((await declareDomain(host, input)).replayed, true);
+  const mapped = { ...query, declaration_id: 'review' };
+  const comparison = await compareQuantities(host, mapped);
+  assert.equal(comparison.ordering, 1);
+  assert.deepEqual(comparison.comparison_witness.declaration, input.declaration);
+  assert.equal(comparison.comparison_witness.held_constant, null);
+  const { direction, ...partitionFields } = input.declaration;
+  assert.equal(direction, 'forward');
+  assert.equal(UnitDataSchema.safeParse({ ...comparison, comparison_witness: { ...comparison.comparison_witness,
+    declaration: { ...partitionFields, kind: 'disjoint_partition' } } }).success, false);
+  const before = await readQuantitySet(host, id);
+  const { left, right, declaration_id } = mapped;
+  const expression = { op: 'subtract' as const, left, right, declaration_id };
+  const preview = evaluateQuantityExpression(before.state, expression);
+  const result = await deriveQuantity(host, { id, op: 'delta', revision: before.revision, expression, quantity_id: 'delta' });
+  const explanation = await explainQuantity(host, { id, quantity: 'delta' });
+  assert.deepEqual(explanation.quantity, { ...preview, quantity_id: 'delta' });
+  assert.deepEqual(explanation.quantity.value, { numerator: '60', denominator: '1' });
+  assert.deepEqual(explanation.declarations, [input.declaration]);
+  assert.equal(explanation.derivation?.declaration_digest, receipt.result.digest);
+  assert.ok(explanation.quantity.provenance.some(ref => ref.item_id === 'review-source'));
+  assert.deepEqual((await quantityPacket(host, { id, quantity: 'delta' })).rows[0].declarations, explanation.declarations);
+
+  const events = await historyEvents(pmRoot, id);
+  for (const op of ['add', 'multiply', 'divide'] as const) {
+    const invalid = { ...expression, op };
+    assert.throws(() => evaluateQuantityExpression(before.state, invalid), hasCode('invalid_input'));
+    await assert.rejects(deriveQuantity(host, { id, op, revision: result.revision, expression: invalid, quantity_id: op }), hasCode('invalid_input'));
+  }
+  const reversed = { ...mapped, left: right, right: left };
+  await assert.rejects(compareQuantities(host, reversed), hasCode('invalid_input'));
+  await assert.rejects(compareQuantities(host, { ...mapped, right: left }), hasCode('invalid_input'));
+  await assert.rejects(compareQuantities(host, { ...mapped, declaration_id: 'missing' }), hasCode('not_found'));
+  await assert.rejects(declareDomain(host, { ...input, op: 'duplicate', revision: result.revision }), hasCode('operation_conflict'));
+  assert.equal(await historyEvents(pmRoot, id), events);
+  const symmetric = { ...input.declaration, direction: 'symmetric' as const, declaration_id: 'both' };
+  await declareDomain(host, { ...input, op: 'both', revision: result.revision, declaration: symmetric });
+  assert.equal((await compareQuantities(host, { ...reversed, declaration_id: 'both' })).ordering, -1);
+  await assert.rejects(compareQuantities(host, { ...mapped, left: right, declaration_id: 'both' }), hasCode('invalid_input'));
+  const stored = (await readQuantitySet(host, id)).state;
+  stored.declarations![0].reviewed_by = 'changed';
+  assert.throws(() => readState(stored), hasCode('invalid_record'));
+});
+
+test('mapping admission refuses unsupported context and incomplete review before consuming any revision', async t => {
+  const cases: [Partial<Quantity>, string][] = [
+    [{ semantic_kind: 'elapsed_latency' }, 'invalid_input'], [{ unit_code: 'm' }, 'dimension_mismatch'],
+    [{ subject_ref: 'another' }, 'population_mismatch'], [{ population_key: 'another' }, 'population_mismatch'],
+    [{ population_digest: digest('another') }, 'population_mismatch'], [{ time_window: 'another' }, 'window_mismatch'],
+  ];
+  for (const [patch, code] of cases) {
+    const { host, input, id } = await mappingFixture(t, patch);
+    await assert.rejects(declareDomain(host, input), hasCode(code));
+    assert.equal((await readQuantitySet(host, id)).revision, input.revision);
+  }
+  const { host, input, id } = await mappingFixture(t);
+  for (const patch of [{ population_key: 'other' }, { population_digest: digest('other') }]) {
+    await assert.rejects(declareDomain(host, { ...input, declaration: { ...input.declaration, ...patch } }), hasCode('population_mismatch'));
+  }
+  for (const patch of [{ operands: input.declaration.operands.map(pin => ({ ...pin, digest: digest('changed') })) }, { evidence: [] }, { reviewed_by: '' }]) {
+    await assert.rejects(declareDomain(host, { ...input, declaration: { ...input.declaration, ...patch } }), hasCode('invalid_input'));
+  }
+  assert.equal((await readQuantitySet(host, id)).revision, input.revision);
+  assert.equal(SemanticCompatibilitySchema.safeParse({ ...input.declaration, direction: 'unrestricted' }).success, false);
+});
+
+for (const unknown of [false, true]) test(`mapping CLI and SDK return identical JSON and TOON for ${unknown ? 'unknown' : 'known'} operands and refusals`, async t => {
+  const { host, id, input, pmRoot } = await mappingFixture(t, unknown ? { value: null, unknown_reason: 'No reading' } : {});
+  const harness = await createExtensionTestHarness(extension, { capabilities: ['commands', 'schema', 'renderers'] });
+  t.after(() => harness.deactivate());
+  /** Execute the command and decode both exact renderer results. */
+  async function run(name: string, options: Record<string, string>) {
+    const command = 'unit ' + name;
+    const execution = await harness.runCommand({ command, pmRoot, args: [id], options: { ...options, budget: '8192' } });
+    const result = execution.result as UnitResult;
+    const json = await harness.runRendererOverride({ command, format: 'json', result });
+    const toon = await harness.runRendererOverride({ command, format: 'toon', result });
+    assert.deepEqual(JSON.parse(String(json.rendered)), decodeToon(String(toon.rendered)));
+    return result;
+  }
+  const review = await run('declare', { input: JSON.stringify({ declaration: input.declaration }), revision: input.revision, op: input.op });
+  const recovered = await declareDomain(host, input);
+  assert.equal(recovered.replayed, true);
+  assert.deepEqual(review.data, { ...recovered, replayed: false });
+  const query = { id, left: 'left', right: 'right', declaration_id: 'review' };
+  const sdk = await compareQuantities(host, query);
+  const cli = await run('compare', { left: 'left', right: 'right', declaration: 'review' });
+  assert.deepEqual(cli.data, sdk);
+  assert.ok(cli.source_revisions.some(ref => ref.item_id === 'review-source'));
+  assert.equal(sdk.reason, unknown ? 'unknown_operand' : null);
+  assert.equal(sdk.ordering, unknown ? null : 1);
+  assert.deepEqual(sdk.missing_ids, unknown ? ['right'] : []);
+  const expression = { op: 'subtract' as const, left: 'left', right: 'right', declaration_id: 'review' };
+  const preview = evaluateQuantityExpression((await readQuantitySet(host, id)).state, expression);
+  const derived = await run('derive', { op: 'delta', revision: recovered.revision, input: JSON.stringify({ quantity_id: 'delta', expression }) });
+  assert.equal(derived.ok, true);
+  assert.deepEqual((await run('explain', { quantity: 'delta' })).data, await explainQuantity(host, { id, quantity: 'delta' }));
+  assert.deepEqual((await run('packet', { quantity: 'delta' })).data, await quantityPacket(host, { id, quantity: 'delta' }));
+  assert.deepEqual(preview.value, unknown ? null : { numerator: '60', denominator: '1' });
+  const bad = await run('compare', { left: 'right', right: 'left', declaration: 'review' });
+  assert.equal(bad.refusal?.code, 'invalid_input');
+  await assert.rejects(compareQuantities(host, { ...query, left: 'right', right: 'left' }), hasCode(bad.refusal!.code));
+});
+
+test('an interrupted mapping commit replays once and a competing declaration requires review', async t => {
+  const { host, id, input, pmRoot } = await mappingFixture(t);
+  const peer: Host = { ...host };
+  host.boundary = async step => {
+    if (step === 'before_update') await declareDomain(peer, { ...input, op: 'peer', declaration: { ...input.declaration, declaration_id: 'peer' } });
+  };
+  await assert.rejects(declareDomain(host, input), hasCode('revision_conflict'));
+  const retry = { ...input, revision: (await readQuantitySet(host, id)).revision };
+  host.boundary = async step => { if (step === 'after_update') throw new Error('Lost acknowledgement'); };
+  await assert.rejects(declareDomain(host, retry), hasCode('outcome_unknown'));
+  delete host.boundary;
+  const events = await historyEvents(pmRoot, id);
+  assert.equal((await declareDomain(host, retry)).replayed, true);
+  assert.equal(await historyEvents(pmRoot, id), events);
+  assert.deepEqual((await readQuantitySet(host, id)).state.declarations?.map(row => row.declaration_id), ['peer', 'review']);
+});
+
+test('seeded mapping expressions yield the same verdict and quantity in preview and native apply', async t => {
+  const { host, id, input } = await mappingFixture(t);
+  await declareDomain(host, input);
+  let seed = 40;
+  /** Reproducible expression choices for both permitted and refused requests. */
+  function next(bound: number) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    return (seed >>> 12) % bound;
+  }
+  const operators = ['subtract', 'subtract', 'multiply', 'add', 'divide'] as const;
+  const ids = ['left', 'right', 'absent'];
+  let accepted = 0, refused = 0;
+  for (let attempt = 0; attempt < 18; attempt++) {
+    const owner = await readQuantitySet(host, id);
+    const expression = { op: operators[next(operators.length)], left: ids[next(2)], right: ids[next(ids.length)], declaration_id: 'review' };
+    const quantity_id = 'trial-' + attempt;
+    const request = { id, revision: owner.revision, op: quantity_id, quantity_id, expression };
+    let preview: Quantity;
+    try {
+      preview = evaluateQuantityExpression(owner.state, expression);
+    } catch (error) {
+      assert.ok(error instanceof UnitRefusal);
+      await assert.rejects(deriveQuantity(host, request), hasCode(error.code));
+      assert.equal((await readQuantitySet(host, id)).revision, owner.revision);
+      refused++;
+      continue;
+    }
+    await deriveQuantity(host, request);
+    assert.deepEqual((await explainQuantity(host, { id, quantity: quantity_id })).quantity, { ...preview, quantity_id });
+    accepted++;
+  }
+  assert.ok(accepted > 0 && refused > 0);
+});

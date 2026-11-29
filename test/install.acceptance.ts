@@ -84,6 +84,46 @@ test('one captured artifact supports npm Bun npx bunx and SDK with Git absent', 
       assert.equal(sum.ok, true);
       const explanation = JSON.parse(run(['unit', 'explain', 'packed-ledger', '--quantity', 'sum', '--budget', '8192', '--json']));
       assert.deepEqual(explanation.data.quantity.value, { numerator: '240', denominator: '1' }); assert.deepEqual(explanation.data.declarations, [declaration]);
+      const quantity = elapsed.data.rows[0].quantity;
+      const other = observation('elapsed-alias', { semantic_kind: 'wall_duration' });
+      const recorded = JSON.parse(run(['unit', 'record', 'packed-ledger', '--op', 'alias', '--revision', sum.revision, '--input', '-', '--json'], JSON.stringify({ quantity: other })));
+      const mapping = { ...declaration, declaration_id: 'labels', kind: 'semantic_compatibility', direction: 'forward',
+        operands: [quantity, other].map(q => ({ quantity_id: q.quantity_id, digest: digest(q) })),
+        population_key: quantity.population_key, population_digest: quantity.population_digest,
+        rationale: 'Both synthetic clocks measure the same fixture interval.' };
+      const scoped = JSON.parse(run(['unit', 'declare', 'packed-ledger', '--op', 'labels', '--revision', recorded.revision, '--input', '-', '--json'], JSON.stringify({ declaration: mapping })));
+      assert.equal(scoped.data.result.digest, digest(mapping));
+      const flags = ['unit', 'compare', 'packed-ledger', '--left', 'elapsed', '--right', 'elapsed-alias', '--declaration', 'labels', '--budget', '8192'];
+      const mapped = JSON.parse(run([...flags, '--json']));
+      assert.equal(mapped.data.ordering, 0);
+      assert.deepEqual(mapped.data.comparison_witness.declaration, mapping);
+      assert.match(run(flags), /semantic_compatibility/);
+      writeFileSync(join(cwd, 'mapping.mjs'), `
+        import assert from 'node:assert/strict';
+        import { compareQuantities, createDirectoryHost, declareDomain, digest, recordQuantity } from 'pm-unit';
+        const host = createDirectoryHost(process.cwd() + '/.agents/pm', 'consumer');
+        const id = 'packed-ledger';
+        const replay = await declareDomain(host, { id, op: 'labels', revision: process.argv[2], declaration: JSON.parse(process.argv[3]) });
+        assert.equal(replay.replayed, true);
+        const mapped = await compareQuantities(host, { id, left: 'elapsed', right: 'elapsed-alias', declaration_id: 'labels' });
+        const review = JSON.parse(process.argv[3]);
+        await assert.rejects(compareQuantities(host, { id, left: 'elapsed-alias', right: 'elapsed', declaration_id: 'labels' }), { code: 'invalid_input' });
+        const missing = { ...mapped.right, quantity_id: 'missing-clock', value: null, unknown_reason: 'No reading' };
+        const appended = await recordQuantity(host, { id, op: 'missing', revision: replay.revision, quantity: missing });
+        const declaration = { ...review, declaration_id: 'missing-review', operands: [review.operands[0], { quantity_id: missing.quantity_id, digest: digest(missing) }] };
+        await declareDomain(host, { id, op: 'missing-review', revision: appended.revision, declaration });
+        const unknown = await compareQuantities(host, { id, left: 'elapsed', right: 'missing-clock', declaration_id: 'missing-review' });
+        console.log(JSON.stringify({ mapped, unknown }));
+      `);
+      const sdkMapping = JSON.parse(execute(runtime, ['mapping.mjs', recorded.revision, JSON.stringify(mapping)], cwd, safe));
+      assert.deepEqual(sdkMapping.mapped, mapped.data);
+      const compare = ['unit', 'compare', 'packed-ledger', '--budget', '8192', '--json'];
+      const unknown = JSON.parse(run([...compare, '--left', 'elapsed', '--right', 'missing-clock', '--declaration', 'missing-review']));
+      assert.equal(unknown.data.reason, 'unknown_operand');
+      assert.deepEqual(unknown.data.missing_ids, ['missing-clock']);
+      assert.deepEqual(unknown.data, sdkMapping.unknown);
+      const reverse = JSON.parse(run([...compare, '--left', 'elapsed-alias', '--right', 'elapsed', '--declaration', 'labels'], undefined, 2));
+      assert.equal(reverse.refusal.code, 'invalid_input');
       journeys.push({ manager, commands, runtime });
     }
     writeFileSync('packed-receipt.local.json', JSON.stringify({ sha256, files: packed[0].files.map(file => file.path), journeys, git_in_path: false, handoff: { owner: 'pinned-pm-ops' } }, null, 2));

@@ -32,6 +32,16 @@ export const PartitionDeclarationSchema = z.strictObject({
   reviewed_by: KeySchema, reviewed_at: z.iso.datetime(), rationale: z.string().trim().min(1).max(512),
   evidence: z.array(ProvenanceSchema).min(1).max(16),
 });
+/** Review of two semantic kinds on one exact population and measurement window. */
+export const SemanticCompatibilitySchema = PartitionDeclarationSchema.extend({
+  kind: z.literal('semantic_compatibility'), direction: z.enum(['forward', 'symmetric']),
+});
+/** All supported, explicitly reviewed quantity-domain declarations. */
+export const DomainDeclarationSchema = z.discriminatedUnion('kind', [PartitionDeclarationSchema, SemanticCompatibilitySchema]);
+/** Immutable declaration with exact operand, population, evidence and review identities. */
+export type DomainDeclaration = z.infer<typeof DomainDeclarationSchema>;
+/** Reviewed operand compatibility with an explicitly chosen orientation. */
+export type SemanticCompatibility = z.infer<typeof SemanticCompatibilitySchema>;
 /** Immutable derivation retains operands and exact source digests. */
 export const DerivationSchema = z.strictObject({ quantity: QuantityInputSchema, expression: ExpressionSchema, operands: z.array(z.strictObject({ quantity_id: KeySchema, digest: DigestSchema })).length(2), declaration_digest: DigestSchema, limitations: z.array(z.string().max(256)).max(8) });
 /** Compact exact intermediate derivation; its quantity is delivered once in the dependency list. */
@@ -43,7 +53,7 @@ export const CommittedResultSchema = z.strictObject({ kind: z.enum(['create', 'r
 /** Replay identity is never evicted to make room for later writes. */
 export const ReplaySchema = z.strictObject({ operation_id: KeySchema, request_digest: DigestSchema, result: CommittedResultSchema, result_digest: DigestSchema });
 /** Versioned strict aggregate stored only in native unit_state. */
-export const QuantitySetSchema = z.strictObject({ version: z.union([z.literal(1), z.literal(2)]), quantity_set_key: KeySchema, observations: z.array(QuantityInputSchema).max(128), derivations: z.array(DerivationSchema).max(128), operations: z.array(ReplaySchema).min(1).max(256), declarations: z.array(PartitionDeclarationSchema).min(1).max(32).optional() }).refine(state => (state.version === 2) === (state.declarations !== undefined));
+export const QuantitySetSchema = z.strictObject({ version: z.union([z.literal(1), z.literal(2)]), quantity_set_key: KeySchema, observations: z.array(QuantityInputSchema).max(128), derivations: z.array(DerivationSchema).max(128), operations: z.array(ReplaySchema).min(1).max(256), declarations: z.array(DomainDeclarationSchema).min(1).max(32).optional() }).refine(state => (state.version === 2) === (state.declarations !== undefined));
 /** Explicit caller-owned create identity and creation request. */
 export const CreateQuantitySetInputSchema = z.strictObject({ id: KeySchema, op: KeySchema, title: z.string().trim().min(1).max(256), quantity_set_key: KeySchema, related: z.array(KeySchema).max(16).default([]) });
 const mutation = { id: KeySchema, op: KeySchema, revision: DigestSchema };
@@ -53,6 +63,10 @@ export const RecordQuantityInputSchema = z.strictObject({ ...mutation, quantity:
 export const DeriveQuantityInputSchema = z.strictObject({ ...mutation, quantity_id: KeySchema, expression: ExpressionSchema, notes: z.string().max(512).default('') });
 /** Append one reviewed partition without rebasing its explicit owner revision. */
 export const DeclarePartitionInputSchema = z.strictObject({ ...mutation, declaration: PartitionDeclarationSchema });
+/** Append a reviewed domain declaration at the caller's expected revision. */
+export const DeclareDomainInputSchema = DeclarePartitionInputSchema.extend({ declaration: DomainDeclarationSchema });
+/** Caller request for a typed partition or semantic mapping. */
+export type DeclareDomainInput = z.input<typeof DeclareDomainInputSchema>;
 /** Immutable reviewed disjointness assertion and its submitted evidence. */
 export type PartitionDeclaration = z.infer<typeof PartitionDeclarationSchema>;
 /** Public SDK partition declaration request. */
@@ -60,7 +74,7 @@ export type DeclarePartitionInput = z.input<typeof DeclarePartitionInputSchema>;
 /** Read-only conversion query. */
 export const ConvertQuantityInputSchema = z.strictObject({ id: KeySchema, quantity: KeySchema, to: UnitCodeSchema });
 /** Read-only exact ordering query; only an explicit option permits unequal windows. */
-export const CompareQuantitiesInputSchema = z.strictObject({ id: KeySchema, left: KeySchema, right: KeySchema, across_windows: z.boolean().default(false) });
+export const CompareQuantitiesInputSchema = z.strictObject({ id: KeySchema, left: KeySchema, right: KeySchema, declaration_id: KeySchema.optional(), across_windows: z.boolean().default(false) });
 /** Exact dependency witness query. */
 export const ExplainQuantityInputSchema = z.strictObject({ id: KeySchema, quantity: KeySchema });
 /** Revision-bound packet query; cursor is opaque, never an offset alone. */

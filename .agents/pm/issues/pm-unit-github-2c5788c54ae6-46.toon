@@ -1,0 +1,21 @@
+id: pm-unit-github-2c5788c54ae6-46
+title: Verify the pm-unit npm trusted publisher and retain the first approved release provenance
+description: "GH issue #46: https://github.com/unbraind/pm-unit/issues/46 · author @unbraind · created 2026-11-29T08:27:47Z · updated 2026-11-29T08:28:10Z"
+type: Issue
+status: open
+priority: 2
+tags[2]: "gh:unbraind/pm-unit#46","github_author:unbraind"
+created_at: "2026-11-29T08:27:47Z"
+updated_at: "2026-11-29T08:28:58.912Z"
+author: pm-github
+github_close_reason: ""
+github_closed_at: ""
+github_created_at: "2026-11-29T08:27:47Z"
+github_link_only: false
+github_number: 46
+github_release: ""
+github_state: open
+github_state_reason: unspecified
+github_updated_at: "2026-11-29T08:28:10Z"
+github_url: "https://github.com/unbraind/pm-unit/issues/46"
+body: "The daily pm-unit release prepared and uploaded an immutable candidate, then stopped at the npm trusted-publisher identity preflight. The public registry lists pm-unit@2026.11.6 without dist.attestations. The 2026-11-28 preparation also stopped at that preflight.\n\nThe npm package owner can verify or configure the GitHub Actions trusted publisher for organization unbraind, repository pm-unit and calling workflow release.yml, and confirm the repository's main-only publication approval when ready. After the next approved scheduled publication, retain the run URL, candidate artifact and digest, exact published version and integrity, registry provenance tied to the release commit, and recovery outcome. A successful reconcile-only run can occur without publishing a version.\n\nRelated to #40. [Failed preflight](https://github.com/unbraind/pm-unit/actions/runs/45436158753/job/138602521644) · [Later run](https://github.com/unbraind/pm-unit/actions/runs/46154915989) · [npm trusted publishers](https://docs.npmjs.com/trusted-publishers/)"
