@@ -24,6 +24,6 @@ Local tests can run offline with the installed dependencies. To exercise the sam
 PM_UNIT_RELEASE_TOOLS="$tools_git_dir" PM_OPS_OFFLINE=1 node --test test/release-workflow.test.ts
 ```
 
-The check verifies the workflow SHA and Git blob IDs, exercises the selected TypeScript planner’s recovery contract, and launches the configured adapter with the `probe` argument. The adapter receives synthetic, read-only GitHub and registry evidence. Queued, running and failed checks must block the probe. A green fixture must emit the publish decision. A separate execution changes only the planner’s decision function to verify that the adapter reaches it and observes its result. The probe runs in a temporary directory without service credentials or live requests.
+The check verifies the workflow SHA and Git blob IDs, exercises the selected TypeScript planner’s recovery contract, and launches the configured adapter with the `probe` argument. It checks the pinned job’s environment bindings, including `RELEASE_CONFIG`, and the complete adapter setup before supplying synthetic, read-only GitHub and registry evidence. Queued, running and failed checks must block the probe. On green evidence the configured adapter must emit a publish output record. Separate executions verify that the adapter propagates both a planner error and a replacement recover decision. The probe runs in a temporary directory without service credentials or live requests.
 
 Tracking: [pm-unit-release](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/epics/pm-unit-release.toon)

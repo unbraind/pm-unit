@@ -93,6 +93,16 @@ const releaseToolsRemote = 'https://github.com/unbraind/pm-ops.git';
 const adapterPath = 'scripts/release-continuation.ts';
 const plannerPath = 'release-continuation.ts';
 const relocateTools = 'mv "$GITHUB_WORKSPACE/.pm-ops-release-tools" "$RUNNER_TEMP/pm-ops-release-tools"';
+const exportProvenance = 'printf \'PROVENANCE_SCRIPT=%s/pm-ops-release-tools/scripts/verify-registry-provenance.ts\\n\' "$RUNNER_TEMP" >> "$GITHUB_ENV"';
+const exportSigner = 'printf \'PUBLISHING_WORKFLOW_REF=%s\\nPROVENANCE_SIGNER_WORKFLOW=%s\\n\' "$PUBLISHING_WORKFLOW_REF" "$PUBLISHING_WORKFLOW_REF" >> "$GITHUB_ENV"';
+const runtimeFloor = 'node "${CONTINUATION_SCRIPT%/scripts/*}/dist/continuation-runtime.js"';
+const signerBinding = '${{ job.workflow_ref }}';
+const reconcileBindings = {
+  GH_TOKEN: 'github.token', RELEASE_CONFIG: 'toJSON(inputs)', CALLER_WORKFLOW: 'github.workflow_ref', TRIGGER_SHA: 'github.sha',
+  RELEASE_TIMEZONE: 'inputs.release-timezone', NPM_PROJECT_DIR: 'inputs.npm-project-dir',
+  RETIRE_UNPUBLISHED: 'inputs.retire-unpublished', IS_RUST: 'inputs.rust',
+} as const;
+type ReconcileBinding = typeof reconcileBindings[keyof typeof reconcileBindings];
 const typescriptPath = /^(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ts$/u;
 
 /** Reconciliation steps whose declarative fields identify the continuation probe. */
@@ -118,14 +128,15 @@ function pinnedBlob(tools: ReleaseTools, commit: string, path: string): string {
 }
 
 /** Trace the exact environment assignment consumed by the reconciliation probe. */
-function workflowAdapterPath(steps: ReleaseStep[]): string {
+function workflowAdapterPath(steps: ReleaseStep[]) {
   const checkout = steps.findIndex(step => step.uses?.startsWith('actions/checkout@')
     && !step.if && step.with?.repository === 'unbraind/pm-ops'
     && step.with.ref === '${{ job.workflow_sha }}' && step.with.path === '.pm-ops-release-tools');
   assert.ok(checkout >= 0, 'Reconciliation must check out its own tools commit');
   const probe = steps.findIndex(step => step.id === 'probe');
   assert.ok(probe >= 0 && steps[probe].run?.trim() === 'node "$CONTINUATION_SCRIPT" probe'
-    && !steps[probe].if && !Object.hasOwn(steps[probe].env ?? {}, 'CONTINUATION_SCRIPT'), 'Reconciliation must run the selected adapter');
+    && !steps[probe].if && !['CONTINUATION_SCRIPT', 'PUBLISHING_WORKFLOW_REF'].some(key => Object.hasOwn(steps[probe].env ?? {}, key)),
+  'Reconciliation must run the selected adapter');
   const setups = steps.slice(0, probe).flatMap((step, index) => {
     const lines = step.run?.split(/\r?\n/u).map(line => line.trim()) ?? [];
     return lines.flatMap((line, offset) => /\bCONTINUATION_SCRIPT\s*=/u.test(line) ? [{ step, lines, index, offset, line }] : []);
@@ -137,7 +148,24 @@ function workflowAdapterPath(steps: ReleaseStep[]): string {
   if (setupPrefix[0] === 'set -euo pipefail') setupPrefix.shift();
   assert.ok(index > checkout && !step.if && setupPrefix.length === 1 && setupPrefix[0] === relocateTools
     && path && path.startsWith('scripts/') && typescriptPath.test(path), 'The workflow must select the exact TypeScript continuation adapter');
-  return path;
+  assert.deepEqual(lines.slice(offset + 1).filter(Boolean), [exportProvenance, exportSigner],
+    'The setup suffix must preserve the adapter export and set its signer');
+  assert.equal(step.env?.PUBLISHING_WORKFLOW_REF, signerBinding, 'The setup must take its signer from the reusable workflow ref');
+  assert.ok(steps.slice(index + 1, probe).every(next => next.run?.trim() === runtimeFloor && !next.if),
+    'Unexpected step between the adapter setup and probe');
+  return { path, step: steps[probe] };
+}
+
+/** Read the pinned job's declared environment before supplying any synthetic context values. */
+function workflowProbeBindings(workflow: ReturnType<typeof parseDocument>, probe: ReleaseStep) {
+  return Object.entries(reconcileBindings).map(([name, expected]): [string, ReconcileBinding] => {
+    const value = workflow.getIn(['jobs', 'reconcile', 'env', name], true);
+    assert.ok(isScalar(value) && typeof value.value === 'string', 'Pinned reconciliation job must declare ' + name);
+    const binding = /^\$\{\{\s*(.*?)\s*\}\}$/u.exec(value.value.trim())?.[1];
+    assert.equal(binding, expected, 'Pinned reconciliation job must bind ' + name + ' to ' + expected);
+    assert.ok(!Object.hasOwn(probe.env ?? {}, name), 'Probe must inherit the pinned job binding for ' + name);
+    return [name, binding];
+  });
 }
 
 /** Resolve the adapter's static planner import to a TypeScript file in the same Git tree. */
@@ -174,9 +202,10 @@ function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
   assert.deepEqual(exactWorkflow.errors, []);
   const upstream = exactWorkflow.toJS() as { jobs?: { reconcile?: { steps?: ReleaseStep[] } } };
   const steps = upstream.jobs?.reconcile?.steps ?? [];
-  const path = workflowAdapterPath(steps);
+  const { path, step } = workflowAdapterPath(steps);
+  const bindings = workflowProbeBindings(exactWorkflow, step);
   const planner = importedPlannerPath(pinnedBlob(tools, commit, path), path);
-  return { commit, version: tag.slice(1), adapter: path, planner, source: pinnedBlob(tools, commit, planner) };
+  return { commit, version: tag.slice(1), adapter: path, bindings, planner, source: pinnedBlob(tools, commit, planner) };
 }
 
 /** Manage a scratch Git store without repository overrides, credentials or implicit fetches. */
@@ -293,12 +322,12 @@ registerHooks({ resolve(specifier, context, next) {
 `;
 
 /** Launch the pinned file exactly as the workflow does and capture its workflow outputs. */
-function pinnedProbe(t: TestContext, tools: ReleaseTools, selected: ReturnType<typeof selectWorkflowPlanner>, witness = false) {
+function pinnedProbe(t: TestContext, tools: ReleaseTools, selected: ReturnType<typeof selectWorkflowPlanner>, witness?: 'throw' | 'recover') {
   const root = realpathSync(mkdtempSync(join(tmpdir(), 'unit-release-probe-')));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   const source = join(root, 'source');
   stageProbeSource(source, tools, selected);
-  if (witness) replacePlannerDecision(join(source, selected.planner));
+  if (witness) replacePlannerDecision(join(source, selected.planner), witness);
   writeFileSync(join(source, 'package.json'), '{"type":"module"}');
   return (evidence: ProbeEvidence) => {
     const directory = mkdtempSync(join(root, 'case-'));
@@ -307,10 +336,14 @@ function pinnedProbe(t: TestContext, tools: ReleaseTools, selected: ReturnType<t
     writeFileSync(output, '');
     writeFileSync(preload, probePreload);
     writeFileSync(join(directory, 'evidence.json'), JSON.stringify({ http: evidence.http, cli: evidence.cli }));
-    const env = { PM_OPS_OFFLINE: '1', GH_TOKEN: 'fixture', GITHUB_REPOSITORY: evidence.repository,
-      GITHUB_OUTPUT: output, CALLER_WORKFLOW: evidence.repository + '/' + evidence.workflow + '@refs/heads/main',
-      PUBLISHING_WORKFLOW_REF: 'unbraind/pm-ops/' + reusablePath + '@' + selected.commit, TRIGGER_SHA: evidence.head,
-      RUNNER_TEMP: directory, RELEASE_TIMEZONE: 'UTC', NPM_PROJECT_DIR: '.', RELEASE_CONFIG: JSON.stringify(evidence.configuration) };
+    const context: Record<ReconcileBinding, string> = {
+      'github.token': 'fixture', 'toJSON(inputs)': JSON.stringify(evidence.configuration),
+      'github.workflow_ref': evidence.repository + '/' + evidence.workflow + '@refs/heads/main', 'github.sha': evidence.head,
+      'inputs.release-timezone': 'UTC', 'inputs.npm-project-dir': '.', 'inputs.retire-unpublished': 'false', 'inputs.rust': 'false',
+    };
+    const env = { PM_OPS_OFFLINE: '1', GITHUB_REPOSITORY: evidence.repository, GITHUB_OUTPUT: output, RUNNER_TEMP: directory,
+      PUBLISHING_WORKFLOW_REF: 'unbraind/pm-ops/' + reusablePath + '@' + selected.commit,
+      ...Object.fromEntries(selected.bindings.map(([name, binding]) => [name, context[binding]])) };
     const result = spawnSync(process.execPath, ['--permission', '--allow-fs-read=' + root, '--allow-fs-write=' + output,
       '--import', preload, join(source, selected.adapter), 'probe'], { cwd: directory, env, encoding: 'utf8', timeout: 20000 });
     assert.ifError(result.error);
@@ -319,11 +352,38 @@ function pinnedProbe(t: TestContext, tools: ReleaseTools, selected: ReturnType<t
 }
 
 /** Replace only the planner decision in a separate execution to prove the adapter observes it. */
-function replacePlannerDecision(path: string): void {
+function replacePlannerDecision(path: string, witness: 'throw' | 'recover'): void {
   const original = path + '.witness-original.ts';
   renameSync(path, original);
+  const decision = witness === 'throw' ? 'throw new Error("Selected planner invocation witness");' : 'return "recover";';
   writeFileSync(path, 'export * from ' + JSON.stringify('./' + basename(original)) + ';\n'
-    + 'export function decideReleaseContinuation() { throw new Error("Selected planner invocation witness"); }\n');
+    + 'export function decideReleaseContinuation() { ' + decision + ' }\n');
+}
+
+/** Read the action output using the runner's environment-file records and last-write semantics. */
+function probeAction(output: string): string | undefined {
+  const lines = output.split(/\r?\n/u);
+  const records = new Map<string, string>();
+  for (let index = 0; index < lines.length; index++) {
+    const line = lines[index];
+    if (line === '') continue;
+    const equals = line.indexOf('=');
+    const delimiter = line.indexOf('<<');
+    const inline = equals >= 0 && (delimiter < 0 || equals < delimiter);
+    const separator = inline ? equals : delimiter;
+    assert.ok(separator > 0, 'Malformed probe output record');
+    const name = line.slice(0, separator);
+    const value = line.slice(separator + (inline ? 1 : 2));
+    if (inline) {
+      records.set(name, value);
+    } else {
+      const end = lines.indexOf(value, index + 1);
+      assert.ok(value && end >= 0, 'Unterminated probe output record');
+      records.set(name, lines.slice(index + 1, end).join('\n'));
+      index = end;
+    }
+  }
+  return records.get('action');
 }
 
 /** Inspect the result of perturbing the selected decision while keeping the adapter unchanged. */
@@ -331,7 +391,14 @@ function assertPlannerInvocation(probe: ReturnType<typeof pinnedProbe>, green: P
   const result = probe(green);
   assert.equal(result.status, 1, 'Probe must observe the selected planner invocation witness: ' + result.stderr);
   assert.match(result.stderr, /Selected planner invocation witness/);
-  assert.doesNotMatch(result.output, /^action=publish$/mu);
+  assert.notEqual(probeAction(result.output), 'publish');
+}
+
+/** Prove a valid replacement decision changes the actual workflow output on identical evidence. */
+function assertPlannerDecision(probe: ReturnType<typeof pinnedProbe>, green: ProbeEvidence): void {
+  const observed = probe(green);
+  assert.equal(observed.status, 0, 'Probe must complete with the alternate planner decision: ' + observed.stderr);
+  assert.equal(probeAction(observed.output), 'recover', 'Probe must emit the selected planner return value');
 }
 
 /** Require refusal with incomplete protection and a publish decision when the same evidence is green. */
@@ -340,11 +407,11 @@ function assertProbeDecisions(probe: ReturnType<typeof pinnedProbe>, blocked: Pr
     const denied = probe(witness);
     assert.equal(denied.status, 1, 'Reconciliation probe must refuse incomplete protection: ' + denied.stderr);
     assert.match(denied.stderr, /Required protection proof/);
-    assert.doesNotMatch(denied.output, /^action=publish$/mu);
+    assert.notEqual(probeAction(denied.output), 'publish');
   }
   const admitted = probe(green);
   assert.equal(admitted.status, 0, 'Reconciliation probe must start and use the selected planner: ' + admitted.stderr);
-  assert.match(admitted.output, /^action=publish$/mu);
+  assert.equal(probeAction(admitted.output), 'publish', 'Probe must emit the publish action as an output record');
 }
 
 /** Disable remote lookup and fetch for the duration of a release contract. */
@@ -360,9 +427,13 @@ function offline(t: TestContext): void {
 
 /** Build the same checkout, environment and probe wiring used in the reusable workflow. */
 function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): string {
-  return stringify({ jobs: { reconcile: { steps: [
+  const env = Object.fromEntries(Object.entries(reconcileBindings).map(([key, expression]) => [key, '${{ ' + expression + ' }}']));
+  return stringify({ jobs: { reconcile: { env, steps: [
     { uses: 'actions/checkout@fixture', with: { repository: 'unbraind/pm-ops', ref: '${{ job.workflow_sha }}', path: '.pm-ops-release-tools' } },
-    { run: [relocateTools, "printf 'CONTINUATION_SCRIPT=%s/pm-ops-release-tools/" + path + "\\n' \"$RUNNER_TEMP\" >> \"$GITHUB_ENV\""].join('\n') },
+    { env: { PUBLISHING_WORKFLOW_REF: signerBinding }, run: [
+      relocateTools, "printf 'CONTINUATION_SCRIPT=%s/pm-ops-release-tools/" + path + "\\n' \"$RUNNER_TEMP\" >> \"$GITHUB_ENV\"",
+      exportProvenance, exportSigner,
+    ].join('\n') },
     ...additionalSteps,
     { id: 'probe', run: 'node "$CONTINUATION_SCRIPT" probe' },
   ] } } });
@@ -374,7 +445,7 @@ test('caller provenance rejects unrelated SHA and changed source bytes while all
   const pin = changed.getIn(['jobs', 'release', 'uses'], true);
   assert.ok(isScalar(pin));
   const older = 'a'.repeat(40), newer = 'b'.repeat(40);
-  const tags = new Map([['v2026.11.22', older], ['v2026.11.27', newer]]);
+  const tags = new Map([['v2026.11.22', older], ['v2026.11.27', newer], ['v2026.12.01', older]]);
   const module = 'export function releaseDigest(value: string): string { return "source:" + value; }';
   const objects = new Map([
     [reusablePath, workflowFixture(adapterPath)],
@@ -405,6 +476,10 @@ test('caller provenance rejects unrelated SHA and changed source bytes while all
   } };
   const updated = selectWorkflowPlanner(changed.toString(), changedTools);
   assert.equal(loadSourcePlanner(t, updated.source).releaseDigest('fixture'), 'updated:fixture');
+  pin.comment = ' v2026.12.01';
+  assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/,
+    'Tag disagreement alone must refuse a valid workflow SHA');
+  pin.comment = ' v2026.11.27';
   assert.throws(() => selectWorkflowPlanner(changed.toString(), { ...tools, readBlob: (commit, path) => {
     const blob = tools.readBlob(commit, path);
     return path === plannerPath ? { ...blob, content: 'stale source' } : blob;
@@ -412,8 +487,6 @@ test('caller provenance rejects unrelated SHA and changed source bytes while all
   objects.set(adapterPath, 'import { decideReleaseContinuation } from "../dist/release-continuation.js";');
   assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /must import the TypeScript planner/);
   pin.value = prefix + 'f'.repeat(40);
-  assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/);
-  pin.comment = ' v2026.12.01';
   assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/);
 });
 
@@ -564,7 +637,8 @@ function assertPinnedReconciliation(t: TestContext, source: NonNullable<ReturnTy
   const blocked = (['QUEUED', 'IN_PROGRESS', 'FAILURE'] as const).map(check => mergedProbeEvidence(candidate, merged, check));
   const green = mergedProbeEvidence(candidate, merged, 'SUCCESS');
   assertProbeDecisions(probe, blocked, green);
-  assertPlannerInvocation(pinnedProbe(t, tools, selected, true), green);
+  assertPlannerInvocation(pinnedProbe(t, tools, selected, 'throw'), green);
+  assertPlannerDecision(pinnedProbe(t, tools, selected, 'recover'), green);
 }
 
 test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate offline', t => {
@@ -580,9 +654,9 @@ test('caller reconciliation holds queued checks and binds failed-release recover
 });
 
 /** Supply immutable source objects for mutation proofs without network or a pinned tag fixture. */
-function probeTools(adapter: string, planner: string): ReleaseTools {
+function probeTools(adapter: string, planner: string, workflow = workflowFixture(adapterPath)): ReleaseTools {
   const commit = caller.jobs.release.uses.split('@')[1];
-  const objects = new Map([[reusablePath, workflowFixture(adapterPath)], [adapterPath, adapter], [plannerPath, planner]]);
+  const objects = new Map([[reusablePath, workflow], [adapterPath, adapter], [plannerPath, planner]]);
   return { tagCommit: () => commit, readBlob: (pin, path) => {
     assert.equal(pin, commit);
     const content = objects.get(path);
@@ -590,6 +664,53 @@ function probeTools(adapter: string, planner: string): ReleaseTools {
     return { oid: blobId(content), content };
   } };
 }
+
+/** Select a workflow fixture whose adapter and planner are valid source objects. */
+function selectFixtureWorkflow(workflow: string) {
+  const adapter = 'import { decideReleaseContinuation } from "../release-continuation.ts";';
+  const planner = 'export function decideReleaseContinuation() {}';
+  return selectWorkflowPlanner(text, probeTools(adapter, planner, workflow));
+}
+
+test('probe inherits declared reconciliation bindings from the pinned YAML job', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.ok(selectFixtureWorkflow(control).bindings.some(([key, binding]) => key === 'RELEASE_CONFIG' && binding === 'toJSON(inputs)'));
+  for (const name of Object.keys(reconcileBindings)) {
+    const missing = parseDocument(control);
+    missing.deleteIn(['jobs', 'reconcile', 'env', name]);
+    missing.setIn(['env', name], 'workflow-level fixture');
+    assert.throws(() => selectFixtureWorkflow(missing.toString()), { message: 'Pinned reconciliation job must declare ' + name });
+  }
+  const wrong = parseDocument(control);
+  wrong.setIn(['jobs', 'reconcile', 'env', 'RELEASE_CONFIG'], '${{ toJSON(github) }}');
+  assert.throws(() => selectFixtureWorkflow(wrong.toString()), /must bind RELEASE_CONFIG to toJSON\(inputs\)/);
+  const shadowed = parseDocument(control);
+  shadowed.setIn(['jobs', 'reconcile', 'steps', 2, 'env', 'RELEASE_CONFIG'], '{}');
+  assert.throws(() => selectFixtureWorkflow(shadowed.toString()), /must inherit the pinned job binding for RELEASE_CONFIG/);
+});
+
+test('probe setup rejects commands that can erase or replace the adapter export', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const steps = ['jobs', 'reconcile', 'steps'];
+  const run = [...steps, 1, 'run'];
+  for (const command of [': > "$GITHUB_ENV"', 'exit 0', 'printf "%s\\n" "other=overwrites" > "$GITHUB_ENV"']) {
+    const mutated = parseDocument(control);
+    mutated.setIn(run, mutated.getIn(run) + '\n' + command);
+    assert.throws(() => selectFixtureWorkflow(mutated.toString()), /setup suffix must preserve the adapter export/);
+  }
+  assert.throws(() => selectFixtureWorkflow(workflowFixture(adapterPath, [{ run: ': > "$GITHUB_ENV"' }])), /Unexpected step between the adapter setup and probe/);
+});
+
+test('probe action uses output records and ignores lookalike lines in multiline values', () => {
+  assert.equal(probeAction('action=publish\n'), 'publish');
+  assert.equal(probeAction('diagnostic<<EOF\naction=publish\nEOF\n'), undefined);
+  assert.equal(probeAction('action=publish\r\naction=recover\r\n'), 'recover');
+  assert.equal(probeAction('diagnostic<<EOF\naction=publish\nEOF\naction<<END\nrecover\nEND\n'), 'recover');
+  assert.throws(() => probeAction('diagnostic<<EOF\naction=publish\n'), /Unterminated probe output record/);
+});
 
 test('Actions must exercise a selected planner regression even when the installed planner passes', t => {
   offline(t);
@@ -622,17 +743,26 @@ test('adapter probe rejects startup failure and planner bypass despite the corre
     head: 'a'.repeat(40), cli: {} };
   const blocked = { ...base, http: { 'https://fixture.invalid/check': 'QUEUED' } };
   const green = { ...base, http: { 'https://fixture.invalid/check': 'SUCCESS' } };
-  const start = (adapter: string, witness = false) => {
+  const start = (adapter: string, witness?: 'throw' | 'recover') => {
     const tools = probeTools(imports + adapter, planner);
     return pinnedProbe(t, tools, selectWorkflowPlanner(text, tools), witness);
   };
   assertProbeDecisions(start(program), [blocked], green);
-  assertPlannerInvocation(start(program, true), green);
+  assertPlannerInvocation(start(program, 'throw'), green);
+  assertPlannerDecision(start(program, 'recover'), green);
   assert.throws(() => assertProbeDecisions(start('throw new Error("adapter startup regression");\n' + program), [blocked], green), /adapter startup regression/);
   assert.throws(() => assertProbeDecisions(start(program.replace(invoke, 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=publish\\n");')), [blocked], green),
     /must refuse incomplete protection/);
   const bypass = program.replace(invoke, 'if (check !== "SUCCESS") throw new Error("Required protection proof");\n'
     + 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=publish\\n");');
   assertProbeDecisions(start(bypass), [blocked], green);
-  assert.throws(() => assertPlannerInvocation(start(bypass, true), green), /must observe the selected planner invocation witness/);
+  assert.throws(() => assertPlannerInvocation(start(bypass, 'throw'), green), /must observe the selected planner invocation witness/);
+  const discarded = program.replace(invoke, 'decideReleaseContinuation(check);\n'
+    + 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=publish\\n");');
+  assertProbeDecisions(start(discarded), [blocked], green);
+  assertPlannerInvocation(start(discarded, 'throw'), green);
+  assert.throws(() => assertPlannerDecision(start(discarded, 'recover'), green), /must emit the selected planner return value/);
+  const diagnostic = program.replace(invoke, 'appendFileSync(process.env.GITHUB_OUTPUT!, "diagnostic<<EOF\\naction="'
+    + ' + decideReleaseContinuation(check) + "\\nEOF\\n");');
+  assert.throws(() => assertProbeDecisions(start(diagnostic), [blocked], green), /must emit the publish action as an output record/);
 });

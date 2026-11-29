@@ -44,6 +44,46 @@ function scopedHost(pmRoot: string, author: string, owner: string, afterLookup =
   };
 }
 
+/** Hold both independent requests at the same native write boundary. */
+function rendezvousAt(target: string): NonNullable<Host['boundary']> {
+  let arrivals = 0;
+  let release!: () => void;
+  const both = new Promise<void>(resolve => { release = resolve; });
+  return async step => {
+    if (step !== target) return;
+    if (++arrivals === 2) release();
+    await both;
+  };
+}
+
+for (const provider of ['directory', 'injected'] as const) test(`${provider} provider conformance admits exactly one concurrent creator`, async t => {
+  const { pmRoot, birth } = await fixture(t);
+  const make = provider === 'directory' ? createDirectoryHost : scopedHost;
+  const id = 'corpus-exclusive-create';
+  const hosts = [make(pmRoot, 'first', id), make(pmRoot, 'second', id)];
+  const requests = hosts.map((_, index) => ({
+    ...birth, id, op: 'create-' + index, title: 'Concurrent owner ' + index, quantity_set_key: 'measurements-' + index,
+  }));
+  const barrier = rendezvousAt('before_create');
+  for (const host of hosts) host.boundary = barrier;
+  const results = await Promise.allSettled(hosts.map((host, index) => createQuantitySet(host, requests[index])));
+  assert.equal(results.filter(result => result.status === 'fulfilled').length, 1, 'Exactly one native creator must commit');
+  const winner = results.findIndex(result => result.status === 'fulfilled');
+  const created = results[winner];
+  const rejected = results[1 - winner];
+  assert.equal(created.status, 'fulfilled');
+  assert.equal(rejected.status, 'rejected');
+  assert.ok(hasCode('operation_conflict')(rejected.reason));
+  assert.equal(created.value.replayed, false);
+  assert.equal(created.value.operation_id, requests[winner].op);
+  const owner = await readQuantitySet(hosts[1 - winner], id);
+  assert.equal(owner.revision, created.value.revision);
+  assert.equal(owner.state.quantity_set_key, requests[winner].quantity_set_key);
+  assert.equal((await hosts[winner].client.get(id)).item.title, requests[winner].title);
+  assert.deepEqual(owner.state.operations.map(row => row.result_digest), [created.value.result_digest]);
+  assert.equal(await historyEvents(pmRoot, id), 1);
+});
+
 for (const provider of ['directory', 'injected'] as const) test(`${provider} provider conformance preserves guarded writes under concurrent writers`, async t => {
   // Provision schema using a separate native owner before handing out scoped clients.
   const { pmRoot, birth } = await fixture(t);
@@ -57,14 +97,7 @@ for (const provider of ['directory', 'injected'] as const) test(`${provider} pro
   await assert.rejects(createQuantitySet(second, { ...input, op: 'collision' }), hasCode('operation_conflict'));
 
   // Both clients must have read the same revision before either native guard runs.
-  let arrivals = 0;
-  let release!: () => void;
-  const both = new Promise<void>(resolve => { release = resolve; });
-  first.boundary = second.boundary = async step => {
-    if (step !== 'before_update') return;
-    if (++arrivals === 2) release();
-    await both;
-  };
+  first.boundary = second.boundary = rendezvousAt('before_update');
   const receipts = await Promise.all([first, second].map((host, i) => recordQuantity(host, {
     id, op: 'write-' + i, revision: created.revision, quantity: observation('q' + i),
   })));
