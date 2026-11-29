@@ -3,17 +3,16 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as installedPlanner from '../node_modules/pm-ops/dist/release-continuation.js';
 import type { ContinuationEvidence, ReleaseCandidate } from '../node_modules/pm-ops/dist/release-continuation.js';
-import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { tmpdir } from 'node:os';
-import { join, posix, resolve } from 'node:path';
+import { devNull, tmpdir } from 'node:os';
+import { basename, dirname, join, posix, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { isScalar, parseDocument, stringify } from 'yaml';
 import { parse } from '@babel/parser';
 import { inspectReleaseCaller } from 'pm-ops/release-caller';
-import { gitEnvironment } from '../scripts/environment.ts';
 
 /** Inputs and permissions the package deliberately passes to the shared transaction. */
 interface ReleaseCaller {
@@ -90,6 +89,7 @@ interface ReleaseTools {
 /** Plans are exercised through the same exports for either source or packaged contract tests. */
 type Planner = typeof installedPlanner;
 const reusablePath = '.github/workflows/daily-release.yml';
+const releaseToolsRemote = 'https://github.com/unbraind/pm-ops.git';
 const adapterPath = 'scripts/release-continuation.ts';
 const plannerPath = 'release-continuation.ts';
 const relocateTools = 'mv "$GITHUB_WORKSPACE/.pm-ops-release-tools" "$RUNNER_TEMP/pm-ops-release-tools"';
@@ -149,7 +149,11 @@ function importedPlannerPath(adapter: string, path: string): string {
       && specifier.imported.name === 'decideReleaseContinuation')
     ? [statement.source.value] : []);
   assert.equal(imports.length, 1, 'The workflow adapter must import the TypeScript planner exactly once');
-  const [specifier] = imports;
+  return resolveSourceImport(path, imports[0]);
+}
+
+/** Resolve a relative source import within the verified TypeScript tree. */
+function resolveSourceImport(path: string, specifier: string): string {
   assert.match(specifier, /^\.\.?\//u, 'The workflow adapter must import the TypeScript planner from a relative path');
   const imported = posix.normalize(posix.join(posix.dirname(path), specifier));
   assert.match(imported, typescriptPath, 'The workflow adapter must import the TypeScript planner within the pinned tree');
@@ -172,22 +176,50 @@ function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
   const steps = upstream.jobs?.reconcile?.steps ?? [];
   const path = workflowAdapterPath(steps);
   const planner = importedPlannerPath(pinnedBlob(tools, commit, path), path);
-  return { commit, version: tag.slice(1), source: pinnedBlob(tools, commit, planner) };
+  return { commit, version: tag.slice(1), adapter: path, planner, source: pinnedBlob(tools, commit, planner) };
+}
+
+/** Manage a scratch Git store without repository overrides, credentials or implicit fetches. */
+function releaseGit(directory: string, args: string[]): string {
+  const env = { PATH: process.env.PATH, SYSTEMROOT: process.env.SYSTEMROOT, GIT_CONFIG_NOSYSTEM: '1',
+    GIT_CONFIG_GLOBAL: devNull, GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1', GIT_TERMINAL_PROMPT: '0' };
+  return execFileSync('git', ['--git-dir', directory, ...args], { env, encoding: 'utf8', timeout: 40000 });
 }
 
 /** Read immutable Git objects with lazy fetching and replacement objects disabled. */
 function localReleaseTools(directory: string): ReleaseTools {
-  const env = { ...gitEnvironment(process.env), GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' };
-  /** Git reads only the preloaded canonical repository. */
-  const git = (...args: string[]) => execFileSync('git', ['--git-dir', directory, ...args], { env, encoding: 'utf8', timeout: 10000 });
-  assert.equal(git('remote', 'get-url', 'origin').trim(), 'https://github.com/unbraind/pm-ops.git');
+  const git = (args: string[]) => releaseGit(directory, args);
+  assert.equal(git(['remote', 'get-url', 'origin']).trim(), releaseToolsRemote);
   return {
-    tagCommit: tag => git('rev-parse', '--verify', `refs/tags/${tag}^{commit}`).trim(),
+    tagCommit: tag => git(['rev-parse', '--verify', `refs/tags/${tag}^{commit}`]).trim(),
     readBlob: (commit, path) => {
       const object = `${commit}:${path}`;
-      return { oid: git('rev-parse', '--verify', object).trim(), content: git('show', object) };
+      return { oid: git(['rev-parse', '--verify', object]).trim(), content: git(['show', object]) };
     },
   };
+}
+
+/** Acquire only the selected public release tag in GitHub Actions. */
+function preloadReleaseTools(t: TestContext): ReleaseTools {
+  const directory = mkdtempSync(join(tmpdir(), 'unit-release-git-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  releaseGit(directory, ['init', '--bare', '--quiet', directory]);
+  releaseGit(directory, ['remote', 'add', 'origin', releaseToolsRemote]);
+  const local = localReleaseTools(directory);
+  return { ...local, tagCommit: tag => {
+    assert.match(tag, /^v\d{4}\.\d{2}\.\d{2}(?:-\d+)?$/u);
+    const ref = 'refs/tags/' + tag;
+    releaseGit(directory, ['fetch', '--quiet', '--no-tags', '--depth=1', 'origin', ref + ':' + ref]);
+    return local.tagCommit(tag);
+  } };
+}
+
+/** Require source verification in Actions and allow preloaded Git for offline runs. */
+function releaseToolsForRun(t: TestContext, env = process.env, preload = preloadReleaseTools): ReleaseTools | undefined {
+  if (env.PM_UNIT_RELEASE_TOOLS) return localReleaseTools(env.PM_UNIT_RELEASE_TOOLS);
+  if (env.GITHUB_ACTIONS !== 'true') return undefined;
+  assert.notEqual(env.PM_OPS_OFFLINE, '1', 'Offline GitHub Actions requires preloaded workflow Git objects');
+  return preload(t);
 }
 
 /** Execute the exact dependency-free TypeScript planner in an isolated module directory. */
@@ -198,6 +230,121 @@ function loadSourcePlanner(t: TestContext, source: string): Planner {
   const file = join(directory, plannerPath);
   writeFileSync(file, source);
   return createRequire(import.meta.url)(file) as Planner;
+}
+
+/** Materialize the adapter and its runtime imports from verified objects in the same tree. */
+function stageProbeSource(directory: string, tools: ReleaseTools, selected: ReturnType<typeof selectWorkflowPlanner>): void {
+  const visited = new Set<string>();
+  const pending = [selected.adapter];
+  for (const path of pending) {
+    if (visited.has(path)) continue;
+    visited.add(path);
+    const source = pinnedBlob(tools, selected.commit, path);
+    if (path === selected.planner) assert.equal(source, selected.source);
+    const file = join(directory, path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, source);
+    for (const node of parse(source, { sourceType: 'module', plugins: ['typescript'] }).program.body) {
+      if ((node.type === 'ImportDeclaration' && node.importKind !== 'type') || node.type === 'ExportAllDeclaration'
+        || (node.type === 'ExportNamedDeclaration' && node.exportKind !== 'type' && node.source)) {
+        const specifier = node.source?.value;
+        if (specifier && !specifier.startsWith('node:')) pending.push(resolveSourceImport(path, specifier));
+      }
+    }
+  }
+  assert.ok(visited.has(selected.planner), 'The probe must stage the same planner as the source assertions');
+}
+
+/** The adapter sees only explicit read-only responses and may write its workflow output file. */
+interface ProbeEvidence {
+  configuration: ReleaseCaller['jobs']['release']['with'];
+  repository: string;
+  workflow: string;
+  head: string;
+  http: Record<string, unknown>;
+  cli: Record<string, unknown>;
+}
+
+/** Provide synthetic HTTP and gh reads before Node starts the exact adapter entry point. */
+const probePreload = `
+import assert from 'node:assert/strict';
+import childProcess from 'node:child_process';
+import { readFileSync } from 'node:fs';
+import { registerHooks, syncBuiltinESMExports } from 'node:module';
+const { http, cli } = JSON.parse(readFileSync(new URL('./evidence.json', import.meta.url), 'utf8'));
+globalThis.fetch = async (url, options) => {
+  assert.equal(options?.method ?? 'GET', 'GET', 'Probe must make read-only requests');
+  assert.ok(Object.hasOwn(http, String(url)), 'Unexpected probe request: ' + url);
+  const data = http[String(url)];
+  return data === null ? new Response(null, { status: 404 }) : Response.json(data);
+};
+childProcess.execFileSync = (program, args) => {
+  assert.ok(program === 'gh' && args[0] === 'api' && Object.hasOwn(cli, args[1]), 'Unexpected probe subprocess');
+  return JSON.stringify(cli[args[1]]);
+};
+syncBuiltinESMExports();
+const builtins = new Set(['node:assert/strict', 'node:child_process', 'node:crypto', 'node:fs', 'node:module', 'node:os', 'node:path', 'node:url']);
+const tree = new URL('../source/', import.meta.url).href;
+registerHooks({ resolve(specifier, context, next) {
+  const result = next(specifier, context);
+  assert.ok(builtins.has(result.url) || result.url.startsWith(tree), 'Unexpected probe module: ' + result.url);
+  return result;
+} });
+`;
+
+/** Launch the pinned file exactly as the workflow does and capture its workflow outputs. */
+function pinnedProbe(t: TestContext, tools: ReleaseTools, selected: ReturnType<typeof selectWorkflowPlanner>, witness = false) {
+  const root = realpathSync(mkdtempSync(join(tmpdir(), 'unit-release-probe-')));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const source = join(root, 'source');
+  stageProbeSource(source, tools, selected);
+  if (witness) replacePlannerDecision(join(source, selected.planner));
+  writeFileSync(join(source, 'package.json'), '{"type":"module"}');
+  return (evidence: ProbeEvidence) => {
+    const directory = mkdtempSync(join(root, 'case-'));
+    const output = join(directory, 'output');
+    const preload = join(directory, 'preload.mjs');
+    writeFileSync(output, '');
+    writeFileSync(preload, probePreload);
+    writeFileSync(join(directory, 'evidence.json'), JSON.stringify({ http: evidence.http, cli: evidence.cli }));
+    const env = { PM_OPS_OFFLINE: '1', GH_TOKEN: 'fixture', GITHUB_REPOSITORY: evidence.repository,
+      GITHUB_OUTPUT: output, CALLER_WORKFLOW: evidence.repository + '/' + evidence.workflow + '@refs/heads/main',
+      PUBLISHING_WORKFLOW_REF: 'unbraind/pm-ops/' + reusablePath + '@' + selected.commit, TRIGGER_SHA: evidence.head,
+      RUNNER_TEMP: directory, RELEASE_TIMEZONE: 'UTC', NPM_PROJECT_DIR: '.', RELEASE_CONFIG: JSON.stringify(evidence.configuration) };
+    const result = spawnSync(process.execPath, ['--permission', '--allow-fs-read=' + root, '--allow-fs-write=' + output,
+      '--import', preload, join(source, selected.adapter), 'probe'], { cwd: directory, env, encoding: 'utf8', timeout: 20000 });
+    assert.ifError(result.error);
+    return { status: result.status, stderr: result.stderr, output: readFileSync(output, 'utf8') };
+  };
+}
+
+/** Replace only the planner decision in a separate execution to prove the adapter observes it. */
+function replacePlannerDecision(path: string): void {
+  const original = path + '.witness-original.ts';
+  renameSync(path, original);
+  writeFileSync(path, 'export * from ' + JSON.stringify('./' + basename(original)) + ';\n'
+    + 'export function decideReleaseContinuation() { throw new Error("Selected planner invocation witness"); }\n');
+}
+
+/** Inspect the result of perturbing the selected decision while keeping the adapter unchanged. */
+function assertPlannerInvocation(probe: ReturnType<typeof pinnedProbe>, green: ProbeEvidence): void {
+  const result = probe(green);
+  assert.equal(result.status, 1, 'Probe must observe the selected planner invocation witness: ' + result.stderr);
+  assert.match(result.stderr, /Selected planner invocation witness/);
+  assert.doesNotMatch(result.output, /^action=publish$/mu);
+}
+
+/** Require refusal with incomplete protection and a publish decision when the same evidence is green. */
+function assertProbeDecisions(probe: ReturnType<typeof pinnedProbe>, blocked: ProbeEvidence[], green: ProbeEvidence): void {
+  for (const witness of blocked) {
+    const denied = probe(witness);
+    assert.equal(denied.status, 1, 'Reconciliation probe must refuse incomplete protection: ' + denied.stderr);
+    assert.match(denied.stderr, /Required protection proof/);
+    assert.doesNotMatch(denied.output, /^action=publish$/mu);
+  }
+  const admitted = probe(green);
+  assert.equal(admitted.status, 0, 'Reconciliation probe must start and use the selected planner: ' + admitted.stderr);
+  assert.match(admitted.output, /^action=publish$/mu);
 }
 
 /** Disable remote lookup and fetch for the duration of a release contract. */
@@ -313,17 +460,11 @@ test('workflow source selection follows the exact active adapter and its importe
   assert.throws(() => selectWorkflowPlanner(text, tools), /must import the TypeScript planner/);
 });
 
-test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate offline', t => {
-  offline(t);
-  const { with: inputs, permissions } = caller.jobs.release;
+/** Build the same recovery witness for the installed planner and the workflow-selected planner. */
+function assertReconciliation(planner: Planner, selected?: ReturnType<typeof selectWorkflowPlanner>) {
+  const { with: inputs } = caller.jobs.release;
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
-  const toolsDirectory = process.env.PM_UNIT_RELEASE_TOOLS;
-  const selected = toolsDirectory ? selectWorkflowPlanner(text, localReleaseTools(toolsDirectory)) : undefined;
-  const { decideReleaseContinuation, releaseConfigDigest, releaseDigest, verifyReleaseHandoff } =
-    selected ? loadSourcePlanner(t, selected.source) : installedPlanner;
-  if (selected) t.diagnostic(`Executed workflow TypeScript planner for ${selected.commit}`);
-  assert.equal(permissions['id-token'], 'write');
-  assert.ok(inputs['reconcile-only'].toString().includes(caller.on.schedule[1].cron));
+  const { decideReleaseContinuation, releaseConfigDigest, releaseDigest, verifyReleaseHandoff } = planner;
   const repository = 'unbraind/pm-unit', workflow = '.github/workflows/release.yml';
   const baseSha = 'a'.repeat(40), headSha = 'b'.repeat(40), merged = 'c'.repeat(40);
   const notes = Buffer.from('Dependency update'), bytes = Buffer.from('verified package fixture');
@@ -348,7 +489,11 @@ test('caller reconciliation holds queued checks and binds failed-release recover
   const protectedMerge = { ...evidence, mainSha: merged, triggerSha: merged,
     pr: { ...evidence.pr, merged: true, state: 'closed', mergedSha: merged } };
   assert.throws(() => decideReleaseContinuation(candidate, protectedMerge), /protection proof/);
+  for (const requiredChecks of [[], ['IN_PROGRESS'], ['PENDING'], ['MISSING'], ['FAILURE'], ['SUCCESS', 'QUEUED']]) {
+    assert.throws(() => decideReleaseContinuation(candidate, { ...protectedMerge, requiredChecks }), /protection proof/);
+  }
   const green = { ...protectedMerge, requiredChecks: ['SUCCESS'] };
+  assert.throws(() => decideReleaseContinuation(candidate, { ...green, reviewDecision: 'CHANGES_REQUESTED' }), /protection proof/);
   assert.equal(decideReleaseContinuation(candidate, green), 'publish');
   assert.throws(() => decideReleaseContinuation(candidate, { ...green, attempted: true }), /ambiguous/);
   assert.throws(() => decideReleaseContinuation(candidate, { ...green, artifactAvailable: false }), /artifact/);
@@ -356,4 +501,138 @@ test('caller reconciliation holds queued checks and binds failed-release recover
   assert.equal(decideReleaseContinuation(candidate, { ...green, attempted: true, registry: 'verified' }), 'recover');
   verifyReleaseHandoff(candidate, JSON.stringify(candidate), notes, bytes);
   assert.throws(() => verifyReleaseHandoff(candidate, JSON.stringify(candidate), notes, Buffer.from('changed')), /Stale package artifact/);
+  return { candidate, merged };
+}
+
+/** Model a merged candidate and the exact-head check responses seen by the actual probe CLI. */
+function mergedProbeEvidence(candidate: ReleaseCandidate, merged: string, check: 'QUEUED' | 'IN_PROGRESS' | 'FAILURE' | 'SUCCESS'): ProbeEvidence {
+  const { repository, workflow, baseSha, headSha, toolsSha, version, runId, runAttempt, tag, packageName } = candidate;
+  const repo = 'repos/' + repository;
+  const api = 'https://api.github.com/' + repo;
+  const prepare = api + '/actions/runs/' + runId + '/attempts/' + runAttempt;
+  const receipt = { candidate, artifactId: 17 };
+  const body = '<!-- pm-ops-candidate-v1\n' + JSON.stringify(receipt) + '\n-->';
+  const pr = { number: 1, user: { login: 'github-actions[bot]' }, body, state: 'closed', merged: true,
+    merged_at: '2026-11-29T05:45:00Z', merge_commit_sha: merged,
+    head: { sha: headSha, ref: 'release/' + version, repo: { full_name: repository } },
+    base: { ref: 'main', repo: { full_name: repository } } };
+  const status = check === 'QUEUED' || check === 'IN_PROGRESS' ? check : 'COMPLETED';
+  const contexts = { totalCount: 1, pageInfo: { hasNextPage: false }, nodes: [{
+    __typename: 'CheckRun', name: 'CI', status, conclusion: status === 'COMPLETED' ? check : null, isRequired: true,
+  }] };
+  const encode = (data: unknown) => ({ content: Buffer.from(JSON.stringify(data)).toString('base64') });
+  return { configuration: caller.jobs.release.with, repository, workflow, head: merged, http: {
+    [api + '/issues?state=all&creator=github-actions%5Bbot%5D&sort=created&direction=asc&per_page=100&page=1']: [{ number: 1, body, pull_request: {} }],
+    [api + '/pulls/1']: pr,
+    [api]: { default_branch: 'main' },
+    [api + '/git/ref/heads/main']: { object: { sha: merged } },
+    [prepare]: { repository: { full_name: repository }, head_branch: 'main', head_sha: baseSha, path: workflow,
+      event: 'schedule', run_attempt: runAttempt, referenced_workflows: [{ path: 'unbraind/pm-ops/' + reusablePath + '@' + toolsSha, sha: toolsSha }] },
+    ['https://api.github.com/repos/unbraind/pm-ops/contents/package.json?ref=' + toolsSha]: encode({ name: 'pm-ops', version: candidate.opsVersion }),
+    [prepare + '/jobs?per_page=100&page=1']: { total_count: 1, jobs: [{ name: 'prepare', status: 'completed', conclusion: 'success', run_id: runId, head_sha: baseSha }] },
+    [api + '/actions/artifacts/' + receipt.artifactId]: { expired: false, workflow_run: { id: runId }, name: 'verified-daily-release-' + headSha },
+    [api + '/git/commits/' + merged]: { tree: { sha: candidate.tree }, parents: [{ sha: baseSha }] },
+    [api + '/contents/package.json?ref=' + merged]: encode({ version, name: packageName }),
+    [api + '/git/ref/tags/' + tag]: null,
+    [api + '/releases/tags/' + tag]: null,
+    [api + '/issues/1/comments?per_page=100&page=1']: [],
+    [api + '/releases?per_page=100&page=1']: [],
+    ['https://registry.npmjs.org/' + encodeURIComponent(packageName) + '/' + version]: null,
+    ['https://registry.npmjs.org/' + encodeURIComponent(packageName)]: null,
+  }, cli: {
+    [repo + '/branches/main']: { name: 'main', protected: true, protection: { enabled: true, required_status_checks: {
+      enforcement_level: 'everyone', contexts: ['CI'], checks: [{ context: 'CI', app_id: null }],
+    } } },
+    [repo + '/rules/branches/main']: [],
+    graphql: { data: { repository: { pullRequest: {
+      headRefOid: headSha, baseRefName: 'main', reviewDecision: null, commits: { nodes: [{ commit: { oid: headSha, statusCheckRollup: { contexts } } }] },
+    } } } },
+  } };
+}
+
+/** Bind a run to the workflow source before executing the offline assertions. */
+function selectedReleaseForRun(t: TestContext, env = process.env, preload = preloadReleaseTools) {
+  const tools = releaseToolsForRun(t, env, preload);
+  return tools && { tools, selected: selectWorkflowPlanner(text, tools) };
+}
+
+/** Exercise both the exact planner and the production entry point with the selected bytes. */
+function assertPinnedReconciliation(t: TestContext, source: NonNullable<ReturnType<typeof selectedReleaseForRun>>): void {
+  const { tools, selected } = source;
+  const { candidate, merged } = assertReconciliation(loadSourcePlanner(t, selected.source), selected);
+  const probe = pinnedProbe(t, tools, selected);
+  const blocked = (['QUEUED', 'IN_PROGRESS', 'FAILURE'] as const).map(check => mergedProbeEvidence(candidate, merged, check));
+  const green = mergedProbeEvidence(candidate, merged, 'SUCCESS');
+  assertProbeDecisions(probe, blocked, green);
+  assertPlannerInvocation(pinnedProbe(t, tools, selected, true), green);
+}
+
+test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate offline', t => {
+  const source = selectedReleaseForRun(t);
+  offline(t);
+  const { with: inputs, permissions } = caller.jobs.release;
+  assert.equal(permissions['id-token'], 'write');
+  assert.ok(inputs['reconcile-only'].toString().includes(caller.on.schedule[1].cron));
+  assertReconciliation(installedPlanner);
+  if (!source) return;
+  assertPinnedReconciliation(t, source);
+  t.diagnostic(`Executed workflow TypeScript planner and adapter probe for ${source.selected.commit}`);
+});
+
+/** Supply immutable source objects for mutation proofs without network or a pinned tag fixture. */
+function probeTools(adapter: string, planner: string): ReleaseTools {
+  const commit = caller.jobs.release.uses.split('@')[1];
+  const objects = new Map([[reusablePath, workflowFixture(adapterPath)], [adapterPath, adapter], [plannerPath, planner]]);
+  return { tagCommit: () => commit, readBlob: (pin, path) => {
+    assert.equal(pin, commit);
+    const content = objects.get(path);
+    assert.ok(content, 'Missing release fixture object ' + path);
+    return { oid: blobId(content), content };
+  } };
+}
+
+test('Actions must exercise a selected planner regression even when the installed planner passes', t => {
+  offline(t);
+  const queuedRegression = `
+import { createHash } from 'node:crypto';
+export function releaseDigest(bytes: Uint8Array | string) { return createHash('sha256').update(bytes).digest('hex'); }
+export function releaseConfigDigest(inputs: unknown) { return releaseDigest(JSON.stringify(inputs)); }
+export function decideReleaseContinuation(candidate: unknown, evidence: { pr: { merged: boolean } }) {
+  return evidence.pr.merged ? 'publish' : 'pending';
+}
+`;
+  const tools = probeTools('import { decideReleaseContinuation } from "../release-continuation.ts";', queuedRegression);
+  const source = selectedReleaseForRun(t, { GITHUB_ACTIONS: 'true' }, () => tools);
+  assert.ok(source, 'GitHub Actions must require the workflow-selected source');
+  assert.doesNotThrow(() => assertReconciliation(installedPlanner));
+  assert.throws(() => assertPinnedReconciliation(t, source), /Missing expected exception/);
+  assert.equal(selectedReleaseForRun(t, { PM_OPS_OFFLINE: '1' }, () => assert.fail('Local offline must use only installed dependencies')), undefined);
+  assert.throws(() => selectedReleaseForRun(t, { GITHUB_ACTIONS: 'true', PM_OPS_OFFLINE: '1' },
+    () => assert.fail('Offline GitHub Actions must never fetch')), /requires preloaded workflow Git objects/);
+});
+
+test('adapter probe rejects startup failure and planner bypass despite the correct import', t => {
+  offline(t);
+  const planner = 'export function decideReleaseContinuation(check: string) { if (check !== "SUCCESS") throw new Error("Required protection proof"); return "publish"; }';
+  const imports = 'import { decideReleaseContinuation } from "../release-continuation.ts";\nimport { appendFileSync } from "node:fs";\n';
+  const invoke = 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=" + decideReleaseContinuation(check) + "\\n");';
+  const program = 'if (process.argv[2] !== "probe") throw new Error("Unexpected mode");\n'
+    + 'const check = await (await fetch("https://fixture.invalid/check")).json();\n' + invoke;
+  const base = { configuration: caller.jobs.release.with, repository: 'example/daily-release', workflow: '.github/workflows/release.yml',
+    head: 'a'.repeat(40), cli: {} };
+  const blocked = { ...base, http: { 'https://fixture.invalid/check': 'QUEUED' } };
+  const green = { ...base, http: { 'https://fixture.invalid/check': 'SUCCESS' } };
+  const start = (adapter: string, witness = false) => {
+    const tools = probeTools(imports + adapter, planner);
+    return pinnedProbe(t, tools, selectWorkflowPlanner(text, tools), witness);
+  };
+  assertProbeDecisions(start(program), [blocked], green);
+  assertPlannerInvocation(start(program, true), green);
+  assert.throws(() => assertProbeDecisions(start('throw new Error("adapter startup regression");\n' + program), [blocked], green), /adapter startup regression/);
+  assert.throws(() => assertProbeDecisions(start(program.replace(invoke, 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=publish\\n");')), [blocked], green),
+    /must refuse incomplete protection/);
+  const bypass = program.replace(invoke, 'if (check !== "SUCCESS") throw new Error("Required protection proof");\n'
+    + 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=publish\\n");');
+  assertProbeDecisions(start(bypass), [blocked], green);
+  assert.throws(() => assertPlannerInvocation(start(bypass, true), green), /must observe the selected planner invocation witness/);
 });

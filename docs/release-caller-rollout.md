@@ -16,14 +16,14 @@ For pm-unit, run 45436158753 uploaded a verified candidate and stopped at the np
 
 The package owner must verify or configure the GitHub Actions trusted publisher for `unbraind/pm-unit` and its calling workflow `release.yml`, select the `npm publish` action, and confirm main publication approval when ready. Retain the next approved run, candidate digest, published integrity, release commit, registry provenance and recovery outcome. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 
-The offline suite exercises the packaged planner contract with synthetic release evidence. It checks the caller’s schedule, approval and permissions independently. The release attestation gate verifies canonical caller provenance.
+The suite exercises the packaged planner contract with synthetic release evidence. GitHub Actions also fetches the caller’s exact canonical pm-ops tag over public Git into a temporary repository and requires the workflow-source checks. A missing tag, a tag/SHA mismatch, or a failed source assertion fails CI. The release attestation gate verifies canonical caller provenance.
 
-For an exact-source check, preload the caller’s canonical pm-ops tag into a local bare Git repository with the canonical GitHub remote. Then run the same reconciliation assertions against the selected TypeScript source.
+Local tests can run offline with the installed dependencies. To exercise the same workflow-source checks offline, preload the caller’s canonical pm-ops tag into a local Git repository with the canonical GitHub remote. In GitHub Actions, offline mode requires that preloaded repository.
 
 ```sh
 PM_UNIT_RELEASE_TOOLS="$tools_git_dir" PM_OPS_OFFLINE=1 node --test test/release-workflow.test.ts
 ```
 
-The check resolves the tag to a commit and verifies the workflow SHA and Git blob IDs. It reads the exact adapter path used by the reconciliation probe and loads the TypeScript module that supplies `decideReleaseContinuation` from the same commit. It exercises queued checks, failed preparation, missing or changed archives and ambiguous publication attempts. A verified registry result permits recovery using the original candidate. Each workflow update selects its own Git objects, with no receipt-list edit. CI wiring for this optional check would need to preload the canonical source objects.
+The check verifies the workflow SHA and Git blob IDs, exercises the selected TypeScript planner’s recovery contract, and launches the configured adapter with the `probe` argument. The adapter receives synthetic, read-only GitHub and registry evidence. Queued, running and failed checks must block the probe. A green fixture must emit the publish decision. A separate execution changes only the planner’s decision function to verify that the adapter reaches it and observes its result. The probe runs in a temporary directory without service credentials or live requests.
 
 Tracking: [pm-unit-release](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/epics/pm-unit-release.toon)
