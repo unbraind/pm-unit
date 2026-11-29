@@ -3,7 +3,7 @@ import { capable } from './host.ts';
 import type { Host, Snapshot } from './host.ts';
 import { insist, UnitRefusal, refusal } from './errors.ts';
 import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
-import type { QuantitySet, Quantity, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
+import type { QuantitySet, Quantity, Expression, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
 import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands, semanticMappingRemedy } from './kernel.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
@@ -83,12 +83,12 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
     state.declarations = [...(state.declarations ?? []), declaration];
     // Preview each authorized derivation before committing the declaration or its replay receipt.
     if (declaration.kind === 'disjoint_partition') {
-      evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
+      evaluateForWrite(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
     } else {
       const [left, right] = declaration.operands;
       const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
-      evaluate(state, expression);
-      if (declaration.direction === 'symmetric') evaluate(state, { ...expression, left: expression.right, right: expression.left });
+      evaluateForWrite(state, expression);
+      if (declaration.direction === 'symmetric') evaluateForWrite(state, { ...expression, left: expression.right, right: expression.left });
     }
     return { identity: declaration.declaration_id, content: declaration };
   }
@@ -96,18 +96,23 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
   if ('quantity' in input) next = input.quantity;
   else {
     insist(input.quantity_id !== input.expression.left && input.quantity_id !== input.expression.right, 'derivation_cycle', 'Derivation cannot reference itself');
-    const legacy = state.version === 4 ? undefined : { fits: true };
-    next = { ...evaluate(state, input.expression, legacy), quantity_id: input.quantity_id, notes: input.notes };
-    if (legacy?.fits === false) {
-      state.version = 4;
-      state.precision_policy = 'final-bounds-v1';
-    }
+    next = { ...evaluateForWrite(state, input.expression), quantity_id: input.quantity_id, notes: input.notes };
   }
   insist(![...state.observations, ...state.derivations.map(row => row.quantity)].some(row => row.quantity_id === next.quantity_id), 'operation_conflict', 'Immutable quantity identity already exists', 'Use its original replay key or append a correction with supersedes');
   if (next.supersedes) insist(state.observations.some(row => row.quantity_id === next.supersedes), 'invalid_input', 'Correction must name an existing observation');
   if ('quantity' in input) state.observations.push(next);
   else state.derivations.push({ quantity: next, expression: input.expression, operands: [input.expression.left, input.expression.right].map(key => ({ quantity_id: key, digest: digest(quantity(state, key)) })), declaration_digest: digest(expressionDeclaration(state, input.expression) ?? { policy: 'exact-context-v1' }), limitations: ['Declared context only; source truth and freshness are unknown.'] });
   return { identity: next.quantity_id, content: next };
+}
+/** Keep an admitted expression and its write under the same reader precision policy. */
+function evaluateForWrite(state: QuantitySet, expression: Expression): Quantity {
+  const legacy = state.version === 4 ? undefined : { fits: true };
+  const result = evaluate(state, expression, legacy);
+  if (legacy?.fits === false) {
+    state.version = 4;
+    state.precision_policy = 'final-bounds-v1';
+  }
+  return result;
 }
 /** Shared native CAS mutation; commutative observation additions retry at most three times. */
 async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclareDomainInputSchema.parse>, kind: 'record' | 'derive' | 'declare'): Promise<UnitMutationReceipt> {

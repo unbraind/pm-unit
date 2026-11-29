@@ -7,10 +7,11 @@ import { execFileSync } from 'node:child_process';
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { join, posix, resolve } from 'node:path';
 import { test } from 'node:test';
 import type { TestContext } from 'node:test';
-import { isScalar, parseDocument } from 'yaml';
+import { isScalar, parseDocument, stringify } from 'yaml';
+import { parse } from '@babel/parser';
 import { inspectReleaseCaller } from 'pm-ops/release-caller';
 import { gitEnvironment } from '../scripts/environment.ts';
 
@@ -91,6 +92,18 @@ type Planner = typeof installedPlanner;
 const reusablePath = '.github/workflows/daily-release.yml';
 const adapterPath = 'scripts/release-continuation.ts';
 const plannerPath = 'release-continuation.ts';
+const relocateTools = 'mv "$GITHUB_WORKSPACE/.pm-ops-release-tools" "$RUNNER_TEMP/pm-ops-release-tools"';
+const typescriptPath = /^(?:[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\/)*[a-zA-Z0-9_-][a-zA-Z0-9_.-]*\.ts$/u;
+
+/** Reconciliation steps whose declarative fields identify the continuation probe. */
+interface ReleaseStep {
+  id?: string;
+  if?: string;
+  uses?: string;
+  with?: { path?: string; repository?: string; ref?: string };
+  env?: Record<string, string>;
+  run?: string;
+}
 
 /** Compute the Git blob ID independently of the path lookup. */
 function blobId(content: string): string {
@@ -102,6 +115,45 @@ function pinnedBlob(tools: ReleaseTools, commit: string, path: string): string {
   const { oid, content } = tools.readBlob(commit, path);
   assert.equal(blobId(content), oid, `Release source blob differs at ${path}`);
   return content;
+}
+
+/** Trace the exact environment assignment consumed by the reconciliation probe. */
+function workflowAdapterPath(steps: ReleaseStep[]): string {
+  const checkout = steps.findIndex(step => step.uses?.startsWith('actions/checkout@')
+    && !step.if && step.with?.repository === 'unbraind/pm-ops'
+    && step.with.ref === '${{ job.workflow_sha }}' && step.with.path === '.pm-ops-release-tools');
+  assert.ok(checkout >= 0, 'Reconciliation must check out its own tools commit');
+  const probe = steps.findIndex(step => step.id === 'probe');
+  assert.ok(probe >= 0 && steps[probe].run?.trim() === 'node "$CONTINUATION_SCRIPT" probe'
+    && !steps[probe].if && !Object.hasOwn(steps[probe].env ?? {}, 'CONTINUATION_SCRIPT'), 'Reconciliation must run the selected adapter');
+  const setups = steps.slice(0, probe).flatMap((step, index) => {
+    const lines = step.run?.split(/\r?\n/u).map(line => line.trim()) ?? [];
+    return lines.flatMap((line, offset) => /\bCONTINUATION_SCRIPT\s*=/u.test(line) ? [{ step, lines, index, offset, line }] : []);
+  });
+  assert.equal(setups.length, 1, 'The workflow must select exactly one continuation adapter for the probe');
+  const [{ step, lines, index, offset, line }] = setups;
+  const setupPrefix = lines.slice(0, offset).filter(Boolean);
+  const path = /^printf 'CONTINUATION_SCRIPT=%s\/pm-ops-release-tools\/([^']+)\\n' "\$RUNNER_TEMP" >> "\$GITHUB_ENV"$/u.exec(line)?.[1];
+  if (setupPrefix[0] === 'set -euo pipefail') setupPrefix.shift();
+  assert.ok(index > checkout && !step.if && setupPrefix.length === 1 && setupPrefix[0] === relocateTools
+    && path && path.startsWith('scripts/') && typescriptPath.test(path), 'The workflow must select the exact TypeScript continuation adapter');
+  return path;
+}
+
+/** Resolve the adapter's static planner import to a TypeScript file in the same Git tree. */
+function importedPlannerPath(adapter: string, path: string): string {
+  const source = parse(adapter, { sourceType: 'module', plugins: ['typescript'] });
+  const imports = source.program.body.flatMap(statement => statement.type === 'ImportDeclaration'
+    && statement.importKind !== 'type' && statement.specifiers.some(specifier => specifier.type === 'ImportSpecifier'
+      && specifier.importKind !== 'type' && specifier.imported.type === 'Identifier'
+      && specifier.imported.name === 'decideReleaseContinuation')
+    ? [statement.source.value] : []);
+  assert.equal(imports.length, 1, 'The workflow adapter must import the TypeScript planner exactly once');
+  const [specifier] = imports;
+  assert.match(specifier, /^\.\.?\//u, 'The workflow adapter must import the TypeScript planner from a relative path');
+  const imported = posix.normalize(posix.join(posix.dirname(path), specifier));
+  assert.match(imported, typescriptPath, 'The workflow adapter must import the TypeScript planner within the pinned tree');
+  return imported;
 }
 
 /** Resolve the caller's canonical tag and trace the executable selected by that workflow. */
@@ -116,19 +168,11 @@ function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
   assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
   const exactWorkflow = parseDocument(pinnedBlob(tools, commit, reusablePath), { uniqueKeys: true });
   assert.deepEqual(exactWorkflow.errors, []);
-  const upstream = exactWorkflow.toJS() as {
-    jobs?: { reconcile?: { steps?: { uses?: string; with?: { repository?: string; ref?: string }; run?: string }[] } };
-  };
+  const upstream = exactWorkflow.toJS() as { jobs?: { reconcile?: { steps?: ReleaseStep[] } } };
   const steps = upstream.jobs?.reconcile?.steps ?? [];
-  assert.ok(steps.some(step => step.uses?.startsWith('actions/checkout@') &&
-    step.with?.repository === 'unbraind/pm-ops' && step.with.ref === '${{ job.workflow_sha }}'), 'Reconciliation must check out its own tools commit');
-  assert.ok(steps.some(step => step.run?.includes('/' + adapterPath) && step.run.includes('CONTINUATION_SCRIPT=')),
-    'The workflow must select the TypeScript continuation adapter');
-  assert.ok(steps.some(step => step.run?.trim() === 'node "$CONTINUATION_SCRIPT" probe'), 'Reconciliation must run the selected adapter');
-  const adapter = pinnedBlob(tools, commit, adapterPath);
-  assert.match(adapter, /import\s*\{[^}]*\bdecideReleaseContinuation\b[^}]*\}\s*from\s*["']\.\.\/release-continuation\.ts["']/u,
-    'The workflow adapter must import the TypeScript planner');
-  return { commit, version: tag.slice(1), source: pinnedBlob(tools, commit, plannerPath) };
+  const path = workflowAdapterPath(steps);
+  const planner = importedPlannerPath(pinnedBlob(tools, commit, path), path);
+  return { commit, version: tag.slice(1), source: pinnedBlob(tools, commit, planner) };
 }
 
 /** Read immutable Git objects with lazy fetching and replacement objects disabled. */
@@ -167,6 +211,16 @@ function offline(t: TestContext): void {
   t.mock.method(globalThis, 'fetch', async () => assert.fail('Release tests require only local inputs'));
 }
 
+/** Build the same checkout, environment and probe wiring used in the reusable workflow. */
+function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): string {
+  return stringify({ jobs: { reconcile: { steps: [
+    { uses: 'actions/checkout@fixture', with: { repository: 'unbraind/pm-ops', ref: '${{ job.workflow_sha }}', path: '.pm-ops-release-tools' } },
+    { run: [relocateTools, "printf 'CONTINUATION_SCRIPT=%s/pm-ops-release-tools/" + path + "\\n' \"$RUNNER_TEMP\" >> \"$GITHUB_ENV\""].join('\n') },
+    ...additionalSteps,
+    { id: 'probe', run: 'node "$CONTINUATION_SCRIPT" probe' },
+  ] } } });
+}
+
 test('caller provenance rejects unrelated SHA and changed source bytes while allowing independent workflow bumps', t => {
   offline(t);
   const changed = parseDocument(text);
@@ -176,7 +230,7 @@ test('caller provenance rejects unrelated SHA and changed source bytes while all
   const tags = new Map([['v2026.11.22', older], ['v2026.11.27', newer]]);
   const module = 'export function releaseDigest(value: string): string { return "source:" + value; }';
   const objects = new Map([
-    [reusablePath, 'jobs:\n  reconcile:\n    steps:\n      - uses: actions/checkout@fixture\n        with:\n          repository: unbraind/pm-ops\n          ref: ${{ job.workflow_sha }}\n      - run: CONTINUATION_SCRIPT=/tools/scripts/release-continuation.ts\n      - run: node "$CONTINUATION_SCRIPT" probe\n'],
+    [reusablePath, workflowFixture(adapterPath)],
     [adapterPath, 'import { decideReleaseContinuation } from "../release-continuation.ts";'],
     [plannerPath, module],
   ]);
@@ -214,6 +268,49 @@ test('caller provenance rejects unrelated SHA and changed source bytes while all
   assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/);
   pin.comment = ' v2026.12.01';
   assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/);
+});
+
+test('workflow source selection follows the exact active adapter and its imported module', t => {
+  offline(t);
+  const commit = caller.jobs.release.uses.split('@')[1];
+  const objects = new Map([
+    [adapterPath, 'import { decideReleaseContinuation } from "../release-continuation.ts";'],
+    [plannerPath, 'export const releaseDigest = () => "old planner";'],
+  ]);
+  const tools: ReleaseTools = {
+    tagCommit: () => commit,
+    readBlob: (pin, path) => {
+      assert.equal(pin, commit);
+      const content = objects.get(path);
+      assert.ok(content, 'The selected tree must contain ' + path);
+      return { oid: blobId(content), content };
+    },
+  };
+  for (const suffix of ['.disabled', '.bak']) {
+    objects.set(reusablePath, workflowFixture(adapterPath + suffix));
+    assert.throws(() => selectWorkflowPlanner(text, tools), /must select the exact TypeScript continuation adapter/);
+  }
+  objects.set(reusablePath, workflowFixture(adapterPath + '/fallback.ts'));
+  assert.throws(() => selectWorkflowPlanner(text, tools), /The selected tree must contain scripts\/release-continuation\.ts\/fallback\.ts/);
+  objects.set(reusablePath, workflowFixture(adapterPath, [{ run: 'echo "CONTINUATION_SCRIPT=somewhere-else" >> "$GITHUB_ENV"' }]));
+  assert.throws(() => selectWorkflowPlanner(text, tools), /must select exactly one continuation adapter/);
+  objects.set(reusablePath, workflowFixture(adapterPath).replace(relocateTools, 'if false; then\n          ' + relocateTools));
+  assert.throws(() => selectWorkflowPlanner(text, tools), /must select the exact TypeScript continuation adapter/);
+
+  const variantAdapter = 'scripts/reconciliation/adapter.ts';
+  const variantPlanner = 'shared/current.planner.ts';
+  objects.set(reusablePath, workflowFixture(variantAdapter));
+  objects.set(variantPlanner, 'export const releaseDigest = () => "selected planner";');
+  objects.set(variantAdapter, '// import { decideReleaseContinuation } from "../release-continuation.ts";\n'
+    + 'import { decideReleaseContinuation as decide } from "../../shared/current.planner.ts";');
+  const selected = selectWorkflowPlanner(text, tools);
+  assert.equal(loadSourcePlanner(t, selected.source).releaseDigest('fixture'), 'selected planner');
+  for (const importPath of ['../../../shared/current.planner.ts', '../../shared/current.planner.ts.disabled', 'release-tools']) {
+    objects.set(variantAdapter, 'import { decideReleaseContinuation } from "' + importPath + '";');
+    assert.throws(() => selectWorkflowPlanner(text, tools), /must import the TypeScript planner/);
+  }
+  objects.set(variantAdapter, 'import type { decideReleaseContinuation } from "../../shared/current.planner.ts";');
+  assert.throws(() => selectWorkflowPlanner(text, tools), /must import the TypeScript planner/);
 });
 
 test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate offline', t => {

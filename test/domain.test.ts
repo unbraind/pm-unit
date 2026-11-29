@@ -307,20 +307,26 @@ test('operator rules allow distinct numerator and denominator labels and documen
   }
 });
 
+/** Promote an owner using independent members whose reviewed sum fits the legacy reader. */
+async function addLegacyPartition(host: Host, id: string) {
+  for (const key of ['legacy-left', 'legacy-right']) {
+    await recordQuantity(host, await request(host, id, key, { population_key: key, population_digest: digest(key) }));
+  }
+  const { state } = await readQuantitySet(host, id);
+  const input = await partitionRequest(host, id);
+  const operands = state.observations.slice(-2).map(q => ({ quantity_id: q.quantity_id, digest: digest(q) }));
+  await declarePartition(host, { ...input, op: 'legacy-partition', declaration: { ...input.declaration, declaration_id: 'legacy', operands } });
+}
+
 test('newly evaluable derivations promote both legacy owner formats before commit', async t => {
   const wide = 10n ** 80n;
   for (const version of [1, 2]) {
     const { host, id, pmRoot } = await mappingFixture(t, {
       semantic_kind: 'elapsed_latency', unit_code: 'm',
-      value: integer((version === 1 ? wide : -wide) / 100n),
-      ...(version === 2 ? { population_key: 'other', population_digest: digest('other') } : {}),
+      value: integer(wide / 100n),
     }, { unit_code: 'cm', value: integer(wide - 1n) });
-    let expression: Expression = { op: 'subtract', left: 'left', right: 'right' };
-    if (version === 2) {
-      const partition = await partitionRequest(host, id);
-      await declarePartition(host, partition);
-      expression = { ...expression, op: 'add', declaration_id: partition.declaration.declaration_id };
-    }
+    const expression: Expression = { op: 'subtract', left: 'left', right: 'right' };
+    if (version === 2) await addLegacyPartition(host, id);
     const before = await readQuantitySet(host, id);
     assert.equal(before.state.version, version);
     assert.equal(before.state.precision_policy, undefined);
@@ -353,6 +359,47 @@ function intervalReadings(power: bigint, perturbation = 0n) {
   const right = { value, unit_code: 's' as const, uncertainty: { lower: fraction(1n, q + perturbation), upper: fraction(p + 1n, p) } };
   return { left, right };
 }
+
+test('partition admission signals the required precision policy before committing a replay receipt', async t => {
+  const wide = 10n ** 80n;
+  const { left, right } = intervalReadings(45n);
+  const interval = right.uncertainty;
+  const cases = [
+    { version: 1, commit: declarePartition, a: { unit_code: 'cm', value: integer(wide - 1n) },
+      b: { unit_code: 'm', value: integer(-wide / 100n) }, value: integer(-1n), bounds: undefined },
+    { version: 2, commit: declareDomain, a: left,
+      b: { ...right, value: { numerator: '-1', denominator: '2' },
+        uncertainty: { lower: { ...interval.upper, numerator: '-' + interval.upper.numerator },
+          upper: { ...interval.lower, numerator: '-' + interval.lower.numerator } } },
+      value: integer(0n), bounds: { lower: integer(-1n), upper: integer(1n) } },
+  ] satisfies { version: number; commit: typeof declarePartition; a: Partial<Quantity>; b: Partial<Quantity>; value: Quantity['value']; bounds: Quantity['uncertainty'] }[];
+  for (const { version, commit, a, b, value, bounds } of cases) {
+    const { host, id, pmRoot } = await mappingFixture(t, {
+      ...b, semantic_kind: 'elapsed_latency', population_key: 'other', population_digest: digest('other'),
+    }, a);
+    if (version === 2) await addLegacyPartition(host, id);
+    assert.equal((await readQuantitySet(host, id)).state.version, version);
+    const before = await historyEvents(pmRoot, id);
+    const review = await partitionRequest(host, id);
+    const committed = await commit(host, review);
+    const { state } = await readQuantitySet(host, id);
+    assert.equal(state.version, 4);
+    assert.equal(state.precision_policy, 'final-bounds-v1');
+    assert.equal(state.derivations.length, 0);
+    const replayed = await commit(host, review);
+    assert.equal(replayed.replayed, true);
+    assert.equal(replayed.result_digest, committed.result_digest);
+    assert.equal(await historyEvents(pmRoot, id), before + 1);
+    const expression = { op: 'add' as const, left: 'left', right: 'right', declaration_id: review.declaration.declaration_id };
+    const preview = evaluateQuantityExpression(state, expression);
+    assert.deepEqual(preview.value, value);
+    assert.deepEqual(preview.uncertainty, bounds);
+    await deriveQuantity(host, { id, revision: committed.revision, op: 'sum', quantity_id: 'sum', expression });
+    const after = await readQuantitySet(host, id);
+    assert.equal(after.state.version, state.version);
+    assert.deepEqual(after.state.derivations[0].quantity, { ...preview, quantity_id: 'sum' });
+  }
+});
 
 test('only exact interval extrema are subject to the storage limit', async t => {
   for (const power of [41n, 45n, 79n]) {

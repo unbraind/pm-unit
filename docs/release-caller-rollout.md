@@ -24,6 +24,6 @@ For an exact-source check, preload the caller’s canonical pm-ops tag into a lo
 PM_UNIT_RELEASE_TOOLS="$tools_git_dir" PM_OPS_OFFLINE=1 node --test test/release-workflow.test.ts
 ```
 
-The check resolves the tag to a commit, verifies the workflow SHA and Git blob IDs, and follows the workflow’s checkout and adapter to `release-continuation.ts`. It exercises queued checks, failed preparation, missing or changed archives and ambiguous publication attempts. A verified registry result permits recovery using the original candidate. Each workflow update selects its own Git objects, with no receipt-list edit. CI wiring for this optional check would need to preload the canonical source objects.
+The check resolves the tag to a commit and verifies the workflow SHA and Git blob IDs. It reads the exact adapter path used by the reconciliation probe and loads the TypeScript module that supplies `decideReleaseContinuation` from the same commit. It exercises queued checks, failed preparation, missing or changed archives and ambiguous publication attempts. A verified registry result permits recovery using the original candidate. Each workflow update selects its own Git objects, with no receipt-list edit. CI wiring for this optional check would need to preload the canonical source objects.
 
 Tracking: [pm-unit-release](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/epics/pm-unit-release.toon)
