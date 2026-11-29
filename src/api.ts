@@ -82,8 +82,9 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
     else if (state.version === 1) state.version = 2;
     state.declarations = [...(state.declarations ?? []), declaration];
     // Preview each authorized derivation before committing the declaration or its replay receipt.
-    if (declaration.kind === 'disjoint_partition') evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
-    else {
+    if (declaration.kind === 'disjoint_partition') {
+      evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
+    } else {
       const [left, right] = declaration.operands;
       const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
       evaluate(state, expression);
