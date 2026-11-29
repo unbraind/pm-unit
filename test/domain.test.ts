@@ -3,17 +3,19 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { createExtensionTestHarness, decodeToon } from '@unbrained/pm-cli/sdk/testing';
 import extension, {
-  compareQuantities, declareDomain, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
-  quantityPacket, readQuantitySet, readState, recordQuantity, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal,
+  compareQuantities, convertQuantity, declareDomain, declarePartition, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
+  quantityPacket, readQuantitySet, readState, recordQuantity, QuantitySetSchema, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal,
 } from '../dist/index.js';
 import type { Host, Quantity, SemanticCompatibility, UnitResult } from '../dist/index.js';
+import { readFileSync } from 'node:fs';
+import { partitionRequest } from './partition-helpers.ts';
 import { fixture, hasCode, historyEvents, request } from './helpers.ts';
 
 /** Pin two observed labels and a separate review source on a real owner. */
-async function mappingFixture(t: TestContext, right: Partial<Quantity> = {}) {
+async function mappingFixture(t: TestContext, right: Partial<Quantity> = {}, leftPatch: Partial<Quantity> = {}) {
   const context = await fixture(t);
   const { host, id } = context;
-  await recordQuantity(host, await request(host, id, 'left'));
+  await recordQuantity(host, await request(host, id, 'left', leftPatch));
   await recordQuantity(host, await request(host, id, 'right', {
     semantic_kind: 'elapsed_duration', value: { numerator: '1', denominator: '1' }, unit_code: 'min', ...right,
   }));
@@ -188,4 +190,112 @@ test('seeded mapping expressions yield the same verdict and quantity in preview 
     accepted++;
   }
   assert.ok(accepted > 0 && refused > 0);
+});
+
+/** Build integer fractions at the public precision boundary. */
+function integer(value: bigint) { return { numerator: String(value), denominator: '1' }; }
+
+test('mixed-unit ordering and interval arithmetic bound only the final result', async t => {
+  const bound = 10n ** 80n;
+  const left = integer(bound - 1n);
+  const right = integer(bound / 100n);
+  const { host, id, input } = await mappingFixture(t, { unit_code: 'm', value: right },
+    { unit_code: 'cm', value: left, uncertainty: { lower: integer(bound - 3n), upper: left } });
+  const declaration = { ...input.declaration, direction: 'symmetric' as const };
+  const review = await declareDomain(host, { ...input, declaration });
+  const query = { id, left: 'left', right: 'right', declaration_id: declaration.declaration_id };
+  const reverse = { ...query, left: 'right', right: 'left' };
+  assert.equal((await compareQuantities(host, query)).ordering, -1);
+  assert.equal((await compareQuantities(host, reverse)).ordering, 1);
+  await assert.rejects(convertQuantity(host, { id, quantity: 'right', to: 'cm' }), hasCode('limit_exceeded'));
+  const expression = { op: 'subtract' as const, left: query.left, right: query.right, declaration_id: query.declaration_id };
+  await deriveQuantity(host, { id, op: 'boundary', quantity_id: 'boundary', revision: review.revision, expression });
+  const result = (await explainQuantity(host, { id, quantity: 'boundary' })).quantity;
+  assert.deepEqual(result.value, integer(-1n));
+  assert.deepEqual(result.uncertainty, { lower: integer(-3n), upper: integer(-1n) });
+  const central = integer(bound / 100n - 1n);
+  await recordQuantity(host, await request(host, id, 'wide', {
+    unit_code: 'm', value: central, uncertainty: { lower: central, upper: right },
+  }));
+  const overlap = await compareQuantities(host, { id, left: 'left', right: 'wide' });
+  assert.equal(overlap.ordering, null);
+  assert.equal(overlap.reason, 'uncertainty_overlap');
+  const { state } = await readQuantitySet(host, id);
+  const unknown = await mappingFixture(t, { unit_code: 'm', value: right },
+    { unit_code: 'cm', value: null, unknown_reason: 'No reading' });
+  await declareDomain(unknown.host, unknown.input);
+  const unread = (await readQuantitySet(unknown.host, unknown.id)).state;
+  assert.equal(evaluateQuantityExpression(unread, expression).value, null);
+  assert.throws(() => evaluateQuantityExpression(state, { op: 'divide', left: 'left', right: 'right' }), hasCode('limit_exceeded'));
+  await recordQuantity(host, await request(host, id, 'scale', {
+    unit_code: '%', value: { numerator: '1', denominator: '9'.repeat(80) },
+  }));
+  await recordQuantity(host, await request(host, id, 'cm', { unit_code: 'cm', value: integer(10n ** 79n), semantic_kind: 'passed' }));
+  const ratio = evaluateQuantityExpression((await readQuantitySet(host, id)).state, { op: 'divide', left: 'cm', right: 'right' });
+  assert.deepEqual(ratio.value, { numerator: '1', denominator: '10' });
+  await recordQuantity(host, await request(host, id, 'hundred', { unit_code: 'cm', value: integer(100n) }));
+  const { state: withHundred } = await readQuantitySet(host, id);
+  assert.deepEqual(evaluateQuantityExpression(withHundred, { op: 'multiply', left: 'hundred', right: 'scale' }).value,
+    { numerator: '1', denominator: '9'.repeat(80) });
+});
+
+test('mapping admission previews each authorized subtraction before writing', async t => {
+  const { host, id, input, pmRoot } = await mappingFixture(t, { unit_code: 'cm', value: integer(100n - 10n ** 80n) }, { unit_code: 'm', value: integer(1n) });
+  const events = await historyEvents(pmRoot, id);
+  const reverse = { ...input.declaration, direction: 'symmetric' as const };
+  await assert.rejects(declareDomain(host, { ...input, declaration: reverse }), hasCode('limit_exceeded'));
+  const evidence = Array.from({ length: 16 }, (_, i) => ({ item_id: 'source-' + i, item_hash: digest(i), field_pointer: '/body' }));
+  await assert.rejects(declareDomain(host, { ...input, declaration: { ...input.declaration, evidence } }), hasCode('limit_exceeded'));
+  assert.equal(await historyEvents(pmRoot, id), events);
+  const { state, revision } = await readQuantitySet(host, id);
+  assert.equal(revision, input.revision);
+  assert.equal(state.version, 1);
+  assert.equal(state.declarations, undefined);
+  await declareDomain(host, input);
+  const current = await readQuantitySet(host, id);
+  const result = evaluateQuantityExpression(current.state, { op: 'subtract', left: 'left', right: 'right', declaration_id: input.declaration.declaration_id });
+  assert.deepEqual(result.value, integer(10n ** 78n));
+});
+
+test('owner versions distinguish bare records, reviewed partitions and semantic mappings', async t => {
+  const { host, id, input } = await mappingFixture(t);
+  const first = (await readQuantitySet(host, id)).state;
+  assert.equal(first.version, 1);
+  assert.deepEqual(readState(first), first);
+  for (const key of ['member-a', 'member-b']) {
+    await recordQuantity(host, await request(host, id, key, { population_key: key, population_digest: digest(key) }));
+  }
+  const partition = await partitionRequest(host, id);
+  partition.declaration.operands = (await readQuantitySet(host, id)).state.observations.slice(-2).map(q => ({ quantity_id: q.quantity_id, digest: digest(q) }));
+  const reviewed = await declarePartition(host, partition);
+  const versionTwo = (await readQuantitySet(host, id)).state;
+  assert.equal(versionTwo.version, 2);
+  assert.deepEqual(readState(versionTwo), versionTwo);
+  const mapped = await declareDomain(host, { ...input, revision: reviewed.revision });
+  const versionFour = (await readQuantitySet(host, id)).state;
+  assert.equal(versionFour.version, 4);
+  assert.deepEqual(readState(versionFour), versionFour);
+  assert.equal((await declarePartition(host, partition)).replayed, true);
+  await declarePartition(host, { ...partition, op: 'second-partition', revision: mapped.revision, declaration: { ...partition.declaration, declaration_id: 'another' } });
+  assert.equal((await readQuantitySet(host, id)).state.version, 4);
+  for (const invalid of [{ ...first, version: 4 }, { ...versionTwo, version: 4 }, { ...versionFour, version: 2 }, { ...versionFour, version: 1 }]) {
+    assert.equal(QuantitySetSchema.safeParse(invalid).success, false);
+    assert.throws(() => readState(invalid), hasCode('invalid_record'));
+  }
+});
+
+test('operator rules allow distinct numerator and denominator labels and document that contract', async t => {
+  const { host, id, input } = await mappingFixture(t, { value: integer(4n), unit_code: 'count', semantic_kind: 'total' },
+    { value: integer(3n), unit_code: 'count', semantic_kind: 'passed' });
+  const review = await declareDomain(host, input);
+  const expression = { op: 'divide' as const, left: 'left', right: 'right' };
+  const request = { id, op: 'ratio', revision: review.revision, quantity_id: 'ratio', expression };
+  await assert.rejects(deriveQuantity(host, { ...request, expression: { ...expression, declaration_id: 'review' } }), hasCode('invalid_input'));
+  await deriveQuantity(host, request);
+  assert.deepEqual((await explainQuantity(host, { id, quantity: 'ratio' })).quantity.value, { numerator: '3', denominator: '4' });
+  for (const path of ['README.md', 'ARCHITECTURE.md']) {
+    const text = readFileSync(path, 'utf8');
+    assert.match(text, /Division permits distinct semantic kinds without a mapping/u);
+    assert.doesNotMatch(text, /Different semantic kinds require an explicit pinned mapping\./u);
+  }
 });

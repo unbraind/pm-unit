@@ -53,7 +53,11 @@ export const CommittedResultSchema = z.strictObject({ kind: z.enum(['create', 'r
 /** Replay identity is never evicted to make room for later writes. */
 export const ReplaySchema = z.strictObject({ operation_id: KeySchema, request_digest: DigestSchema, result: CommittedResultSchema, result_digest: DigestSchema });
 /** Versioned strict aggregate stored only in native unit_state. */
-export const QuantitySetSchema = z.strictObject({ version: z.union([z.literal(1), z.literal(2)]), quantity_set_key: KeySchema, observations: z.array(QuantityInputSchema).max(128), derivations: z.array(DerivationSchema).max(128), operations: z.array(ReplaySchema).min(1).max(256), declarations: z.array(DomainDeclarationSchema).min(1).max(32).optional() }).refine(state => (state.version === 2) === (state.declarations !== undefined));
+export const QuantitySetSchema = z.strictObject({ version: z.union([z.literal(1), z.literal(2), z.literal(4)]), quantity_set_key: KeySchema, observations: z.array(QuantityInputSchema).max(128), derivations: z.array(DerivationSchema).max(128), operations: z.array(ReplaySchema).min(1).max(256), declarations: z.array(DomainDeclarationSchema).min(1).max(32).optional() }).refine(state => {
+  if (!state.declarations) return state.version === 1;
+  const hasMapping = state.declarations.some(row => row.kind === 'semantic_compatibility');
+  return state.version === (hasMapping ? 4 : 2);
+});
 /** Explicit caller-owned create identity and creation request. */
 export const CreateQuantitySetInputSchema = z.strictObject({ id: KeySchema, op: KeySchema, title: z.string().trim().min(1).max(256), quantity_set_key: KeySchema, related: z.array(KeySchema).max(16).default([]) });
 const mutation = { id: KeySchema, op: KeySchema, revision: DigestSchema };

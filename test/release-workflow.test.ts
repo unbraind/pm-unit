@@ -74,6 +74,27 @@ test('package-owned approval and preparation inputs are preserved', () => {
 });
 });
 
+// The installed planner was matched byte-for-byte to dist/release-continuation.js
+// at this workflow commit. Refresh the pair when updating the reviewed workflow pin.
+const plannerCommit = '1d9f9daba721f2cb8bec4aef69ca54402b08350e';
+const plannerDigest = '138aacbd03d6cb6c91c7e6324f8229eb495934b331ac650d7bbfa69f33bc0730';
+const plannerBytes = readFileSync(new URL('../node_modules/pm-ops/dist/release-continuation.js', import.meta.url));
+
+/** Bind the recovery test to independently checked workflow and planner coordinates. */
+function verifiedPlanner(uses: string, bytes: Uint8Array) {
+  const prefix = 'unbraind/pm-ops/.github/workflows/daily-release.yml@';
+  assert.equal(uses, prefix + plannerCommit, 'Release caller and independently verified planner must identify the same commit');
+  assert.equal(createHash('sha256').update(bytes).digest('hex'), plannerDigest, 'Installed planner bytes differ from the verified workflow commit');
+  return plannerCommit;
+}
+
+test('caller provenance rejects an unrelated SHA and changed planner bytes', () => {
+  const { uses } = caller.jobs.release;
+  assert.equal(verifiedPlanner(uses, plannerBytes), plannerCommit);
+  assert.throws(() => verifiedPlanner(uses.replace(/@[a-f0-9]{40}$/u, '@' + 'f'.repeat(40)), plannerBytes), /same commit/);
+  assert.throws(() => verifiedPlanner(uses, Buffer.concat([plannerBytes, Buffer.from(' ')])), /Installed planner bytes differ/);
+});
+
 test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate', () => {
   const { uses, with: inputs, permissions } = caller.jobs.release;
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
@@ -88,7 +109,7 @@ test('caller reconciliation holds queued checks and binds failed-release recover
     notesSha256: releaseDigest(notes), packageSha256: releaseDigest(bytes),
     packageIntegrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64'),
     cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: manifest.devDependencies['pm-ops'],
-    toolsSha: uses.split('@')[1], configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
+    toolsSha: verifiedPlanner(uses, plannerBytes), configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
   };
   const evidence: ContinuationEvidence = {
     repository, defaultBranch: 'main', workflow, configDigest: candidate.configDigest,

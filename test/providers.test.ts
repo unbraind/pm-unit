@@ -9,8 +9,21 @@ import { persistedSchemaPort } from '../dist/src/host.js';
 import { fixture, hasCode, historyEvents, observation } from './helpers.ts';
 
 /** The caller injects an owner-scoped port backed by its own independent native SDK session. */
-function scopedHost(pmRoot: string, author: string, owner: string): Host {
-  const port = persistedSchemaPort(new PmClient({ pmRoot, cwd: pmRoot, author, noExtensions: true }));
+function scopedHost(pmRoot: string, author: string, owner: string, afterLookup = async () => {}): Host {
+  const native = new PmClient({ pmRoot, cwd: pmRoot, author, noExtensions: true });
+  const nativeGet = native.get.bind(native);
+  const nativeRevision = native.readItemRevision.bind(native);
+  native.get = async (id, options) => {
+    const snapshot = await nativeGet(id, options);
+    await afterLookup();
+    return snapshot;
+  };
+  native.readItemRevision = async id => {
+    const revision = await nativeRevision(id);
+    await afterLookup();
+    return revision;
+  };
+  const port = persistedSchemaPort(native);
   /** Enforce the caller's owner policy before entering the native port. */
   function authorize(id: string | undefined) {
     if (id !== owner) throw new UnitRefusal('permission_denied', 'Owner outside the authorized scope');
@@ -67,6 +80,26 @@ for (const provider of ['directory', 'injected'] as const) test(`${provider} pro
     await assert.rejects(createQuantitySet(first, { ...birth, id: 'corpus-foreign' }), hasCode('permission_denied'));
   }
   assert.equal((await readQuantitySet(first, id)).revision, owner.revision);
+});
+
+test('injected owner snapshot stays coherent across a write between native lookups', async t => {
+  const { host: writer, pmRoot, id } = await fixture(t);
+  const before = await readQuantitySet(writer, id);
+  let pendingWrite = true;
+  let writtenRevision: string | undefined;
+  const reader = scopedHost(pmRoot, 'reader', id, async () => {
+    if (!pendingWrite) return;
+    pendingWrite = false;
+    const receipt = await recordQuantity(writer, { id, op: 'interleaved', revision: before.revision, quantity: observation('interleaved') });
+    writtenRevision = receipt.revision;
+  });
+
+  const overlapped = await readQuantitySet(reader, id);
+  assert.ok(writtenRevision && writtenRevision !== before.revision);
+  assert.deepEqual(overlapped, before, 'Read must pair the captured contents with that same revision');
+  const latest = await readQuantitySet(reader, id);
+  assert.equal(latest.revision, writtenRevision);
+  assert.deepEqual(latest.state.observations.map(q => q.quantity_id), ['interleaved']);
 });
 
 test('missing provider atomicity authorization or snapshot refuses before storage access', async t => {

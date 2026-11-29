@@ -19,20 +19,35 @@ function checked(n: bigint, d: bigint): Rational {
   insist(result.numerator.replace('-', '').length <= 80 && result.denominator.length <= 80, 'limit_exceeded', 'Exact rational precision exceeds eighty digits', 'Partition the calculation or submit smaller exact operands');
   return result;
 }
-/** Exact four-operation arithmetic with checked intermediate growth. */
-export function arithmetic(left: Rational, right: Rational, op: Expression['op']): Rational {
-  insist(['add', 'subtract', 'multiply', 'divide'].includes(op), 'invalid_input', 'Unsupported arithmetic operation');
-  const l = rational(left); const r = rational(right); const a = BigInt(l.numerator); const b = BigInt(l.denominator); const c = BigInt(r.numerator); const d = BigInt(r.denominator);
+/** Internal numerator and positive denominator, free of transport precision limits. */
+type Fraction = readonly [bigint, bigint];
+
+/** Validate public operands before entering unchecked intermediate arithmetic. */
+function fraction(value: Rational): Fraction {
+  const { numerator, denominator } = rational(value);
+  return [BigInt(numerator), BigInt(denominator)];
+}
+
+/** Apply the precision limit once, after reducing the result of the operation. */
+function combine([a, b]: Fraction, [c, d]: Fraction, op: Expression['op']): Rational {
   if (op === 'add') return checked(a * d + c * b, b * d);
   if (op === 'subtract') return checked(a * d - c * b, b * d);
   if (op === 'multiply') return checked(a * c, b * d);
   return checked(a * d, b * c);
 }
+/** Exact four-operation arithmetic with checked final precision. */
+export function arithmetic(left: Rational, right: Rational, op: Expression['op']): Rational {
+  insist(['add', 'subtract', 'multiply', 'divide'].includes(op), 'invalid_input', 'Unsupported arithmetic operation');
+  return combine(fraction(left), fraction(right), op);
+}
+/** Compare exact fractions without serializing a converted intermediate. */
+function orderFractions([a, b]: Fraction, [c, d]: Fraction): -1 | 0 | 1 {
+  const delta = a * d - c * b;
+  return delta < 0n ? -1 : delta > 0n ? 1 : 0;
+}
 /** Exact ordering never uses rounded display values. */
 export function order(left: Rational, right: Rational): -1 | 0 | 1 {
-  const l = rational(left); const r = rational(right);
-  const delta = BigInt(l.numerator) * BigInt(r.denominator) - BigInt(r.numerator) * BigInt(l.denominator);
-  return delta < 0n ? -1 : delta > 0n ? 1 : 0;
+  return orderFractions(fraction(left), fraction(right));
 }
 /** Finite exact dictionary: dimension and rational scale to the base unit. */
 export const units: Record<UnitCode, { dimension: string; factor: Rational }> = {
@@ -44,6 +59,17 @@ export const units: Record<UnitCode, { dimension: string; factor: Rational }> = 
   count: { dimension: 'count', factor: { numerator: '1', denominator: '1' } }, token: { dimension: 'token', factor: { numerator: '1', denominator: '1' } },
   ratio: { dimension: 'ratio', factor: { numerator: '1', denominator: '1' } }, '%': { dimension: 'ratio', factor: { numerator: '1', denominator: '100' } },
 };
+/** Scale an intermediate across already checked compatible units without bounding the transport. */
+function scaled(value: Rational, from: UnitCode, to: UnitCode): Fraction {
+  const [n, d] = fraction(value);
+  const source = units[from].factor;
+  const target = units[to].factor;
+  return [n * BigInt(source.numerator) * BigInt(target.denominator), d * BigInt(source.denominator) * BigInt(target.numerator)];
+}
+/** Order operands already checked for equivalent dimensions. */
+export function orderInUnits(left: Rational, right: Rational, leftUnit: UnitCode, rightUnit: UnitCode): -1 | 0 | 1 {
+  return orderFractions(fraction(left), scaled(right, rightUnit, leftUnit));
+}
 /** Convert using a reduced scale ratio, bounding the final result rather than a base-unit intermediate. */
 export function convert(value: Rational, from: UnitCode, to: UnitCode): Rational {
   parse(UnitCodeSchema, from); parse(UnitCodeSchema, to);
@@ -143,11 +169,11 @@ export function evaluate(state: QuantitySet, ast: Expression): Quantity {
     if (units[right.unit_code].dimension === 'ratio') rightUnit = 'ratio';
     else { insist(ast.op === 'divide' && units[left.unit_code].dimension === units[right.unit_code].dimension, 'unsupported_unit', 'Compound dimensions are deferred in the first release', 'Use a dimensionless scale or a same-dimension exact ratio'); unit = 'ratio'; rightUnit = left.unit_code; }
   } else rightUnit = left.unit_code;
-  const valueRight = right.value === null ? null : convert(right.value, right.unit_code, rightUnit);
-  if (ast.op === 'divide' && valueRight !== null) insist(BigInt(valueRight.numerator) !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
+  const valueRight = right.value === null ? null : scaled(right.value, right.unit_code, rightUnit);
+  if (ast.op === 'divide' && valueRight !== null) insist(valueRight[0] !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
   const mergedProvenance = [...new Map([...left.provenance, ...right.provenance, ...(declaration?.evidence ?? [])].map(ref => [digest(ref), ref])).values()];
   insist(mergedProvenance.length <= 16, 'limit_exceeded', 'Derived quantity would retain more than sixteen distinct source fragments', 'Use operands with fewer distinct sources or partition the calculation');
-  const result = { ...left, quantity_id: 'evaluated', value: left.value === null || valueRight === null ? null : arithmetic(left.value, valueRight, ast.op), unit_code: unit,
+  const result = { ...left, quantity_id: 'evaluated', value: left.value === null || valueRight === null ? null : combine(fraction(left.value), valueRight, ast.op), unit_code: unit,
     ...(declaration ? { population_key: declaration.population_key, population_digest: declaration.population_digest } : {}),
     semantic_kind: `${ast.op}.${digest([left.semantic_kind, right.semantic_kind])}`,
     provenance: mergedProvenance, notes: '', acquisition: 'estimated' as const,
@@ -156,9 +182,9 @@ export function evaluate(state: QuantitySet, ast: Expression): Quantity {
   if (result.value === null) result.unknown_reason = `Missing operands: ${[left.value === null ? ast.left : '', right.value === null ? ast.right : ''].filter(Boolean).join(', ')}`;
   else if (left.uncertainty || right.uncertainty) {
     const l = left.uncertainty ?? { lower: left.value!, upper: left.value! }; const r = right.uncertainty ?? { lower: right.value!, upper: right.value! };
-    const bounds = [convert(r.lower, right.unit_code, rightUnit), convert(r.upper, right.unit_code, rightUnit)];
-    if (ast.op === 'divide') insist(!(order(bounds[0], { numerator: '0', denominator: '1' }) <= 0 && order(bounds[1], { numerator: '0', denominator: '1' }) >= 0), 'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
-    const corners = [l.lower, l.upper].flatMap(a => bounds.map(b => arithmetic(a, b, ast.op))).sort(order);
+    const bounds = [r.lower, r.upper].map(value => scaled(value, right.unit_code, rightUnit));
+    if (ast.op === 'divide') insist(!(bounds[0][0] <= 0n && bounds[1][0] >= 0n), 'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
+    const corners = [l.lower, l.upper].flatMap(a => bounds.map(b => combine(fraction(a), b, ast.op))).sort(order);
     result.uncertainty = { lower: corners[0], upper: corners[3] };
   }
   return normalizeQuantity(result);
@@ -166,7 +192,7 @@ export function evaluate(state: QuantitySet, ast: Expression): Quantity {
 /** Fail closed on corruption, unsupported versions and broken immutable replay witnesses. */
 export function readState(raw: unknown): QuantitySet {
   insist(typeof raw === 'object' && raw !== null && 'version' in raw, 'invalid_record', 'Missing unit state');
-  insist(raw.version === 1 || raw.version === 2, 'unsupported_version', 'Unsupported quantity state version', 'Upgrade the package; do not rewrite future state');
+  insist(raw.version === 1 || raw.version === 2 || raw.version === 4, 'unsupported_version', 'Unsupported quantity state version', 'Upgrade the package; do not rewrite future state');
   try {
   const state = parse(QuantitySetSchema, raw, true);
   const declarations = state.declarations ?? [];

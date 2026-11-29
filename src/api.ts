@@ -4,7 +4,7 @@ import type { Host, Snapshot } from './host.ts';
 import { insist, UnitRefusal, refusal } from './errors.ts';
 import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
 import type { QuantitySet, Quantity, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
-import { readState, normalizeQuantity, quantity, convert, incompatibility, order, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands } from './kernel.ts';
+import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands } from './kernel.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
   /** Canonical native identity. */
@@ -78,9 +78,17 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
     const declaration = input.declaration;
     insist(!(state.declarations ?? []).some(row => row.declaration_id === declaration.declaration_id), 'operation_conflict', 'Immutable declaration identity already exists', 'Use the original replay key or a new reviewed identity');
     validateDeclaration(state, declaration);
-    state.version = 2; state.declarations = [...(state.declarations ?? []), declaration];
-    // Admission previews the authorized addition through the shared evaluator, so an unusable declaration refuses before the durable write or any declaration, replay or version upgrade is consumed.
+    if (declaration.kind === 'semantic_compatibility') state.version = 4;
+    else if (state.version === 1) state.version = 2;
+    state.declarations = [...(state.declarations ?? []), declaration];
+    // Preview each authorized derivation before committing the declaration or its replay receipt.
     if (declaration.kind === 'disjoint_partition') evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
+    else {
+      const [left, right] = declaration.operands;
+      const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
+      evaluate(state, expression);
+      if (declaration.direction === 'symmetric') evaluate(state, { ...expression, left: expression.right, right: expression.left });
+    }
     return { identity: declaration.declaration_id, content: declaration };
   }
   let next: Quantity;
@@ -141,13 +149,12 @@ export async function compareQuantities(host: Host, raw: CompareQuantitiesInput)
   const declaration = input.declaration_id === undefined ? undefined : reviewedOperands(owner.state, input.declaration_id, input.left, input.right, 'compare');
   const mismatch = (input.across_windows && contextMismatch === 'window_mismatch') || declaration !== undefined ? null : contextMismatch;
   const missing = [left, right].filter(q => q.value === null).map(q => q.quantity_id);
-  let ordering = mismatch !== null || missing.length > 0 ? null : order(left.value!, convert(right.value!, right.unit_code, left.unit_code));
+  let ordering = mismatch !== null || missing.length > 0 ? null : orderInUnits(left.value!, right.value!, left.unit_code, right.unit_code);
   let intervalReason: string | null = null;
   if (ordering !== null && (left.uncertainty || right.uncertainty)) {
     const l = left.uncertainty ?? { lower: left.value!, upper: left.value! }; const r = right.uncertainty ?? { lower: right.value!, upper: right.value! };
-    const low = convert(r.lower, right.unit_code, left.unit_code); const high = convert(r.upper, right.unit_code, left.unit_code);
-    if (order(l.upper, low) < 0) ordering = -1;
-    else if (order(l.lower, high) > 0) ordering = 1;
+    if (orderInUnits(l.upper, r.lower, left.unit_code, right.unit_code) < 0) ordering = -1;
+    else if (orderInUnits(l.lower, r.upper, left.unit_code, right.unit_code) > 0) ordering = 1;
     else { ordering = null; intervalReason = 'uncertainty_overlap'; }
   }
   return { owner_id: owner.id, revision: owner.revision, usable: ordering !== null, comparison: ordering === null ? 'not_comparable' as const : 'comparable' as const, ordering, reason: mismatch ?? (missing.length > 0 ? 'unknown_operand' : intervalReason), missing_ids: missing,

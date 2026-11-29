@@ -16,6 +16,6 @@ For pm-unit, run 45436158753 uploaded a verified candidate and stopped at the np
 
 The package owner must verify or configure the GitHub Actions trusted publisher for `unbraind/pm-unit` and its calling workflow `release.yml`, select the `npm publish` action, and confirm main publication approval when ready. Retain the next approved run, candidate digest, published integrity, release commit, registry provenance and recovery outcome. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 
-The package exercises the pinned release planner with queued checks, failed preparation, a missing archive, a changed package and an ambiguous publication attempt. A verified registry result permits recovery using the original candidate.
+The package binds the workflow SHA to the installed planner bytes with an independently verified digest before it exercises the pinned release planner with queued checks, failed preparation, a missing archive, a changed package and an ambiguous publication attempt. A verified registry result permits recovery using the original candidate.
 
 Tracking: [pm-unit-release](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/epics/pm-unit-release.toon)
