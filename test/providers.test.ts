@@ -102,6 +102,24 @@ test('injected owner snapshot stays coherent across a write between native looku
   assert.deepEqual(latest.state.observations.map(q => q.quantity_id), ['interleaved']);
 });
 
+test('legacy injected Host capabilities support native reads and guarded writes', async t => {
+  const { host: directory, pmRoot, id, birth } = await fixture(t);
+  const initial = await readQuantitySet(directory, id);
+  const scoped = scopedHost(pmRoot, 'legacy-reader', id);
+  const legacy: Host = {
+    client: scoped.client,
+    capabilities: { provider: 'existing-adapter', native_item_cas: true, create_if_absent: true },
+  };
+  assert.deepEqual(await readQuantitySet(legacy, id), initial);
+  assert.equal((await createQuantitySet(legacy, birth)).replayed, true);
+  const receipt = await recordQuantity(legacy, { id, op: 'legacy', revision: initial.revision, quantity: observation('legacy') });
+  const current = await readQuantitySet(directory, id);
+  assert.equal(current.revision, receipt.revision);
+  assert.equal(current.state.observations[0].quantity_id, 'legacy');
+  await assert.rejects(readQuantitySet(legacy, 'corpus-foreign'), hasCode('permission_denied'));
+  assert.equal(await historyEvents(pmRoot, id), 2);
+});
+
 test('missing provider atomicity authorization or snapshot refuses before storage access', async t => {
   const { host, id, birth } = await fixture(t, false);
   for (const key of ['native_item_cas', 'create_if_absent', 'authorized', 'owner_snapshot'] as const) {

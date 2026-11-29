@@ -7,7 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { isScalar, parseDocument } from 'yaml';
-import { defaultCanonicalTagResolver, inspectReleaseCaller } from 'pm-ops/release-caller';
+import { inspectReleaseCaller } from 'pm-ops/release-caller';
 
 /** Inputs and permissions the package deliberately passes to the shared transaction. */
 interface ReleaseCaller {
@@ -75,35 +75,38 @@ test('package-owned approval and preparation inputs are preserved', () => {
 });
 });
 
-const installedPackage = new URL('../node_modules/pm-ops/package.json', import.meta.url);
 const installedPlanner = new URL('../node_modules/pm-ops/dist/release-continuation.js', import.meta.url);
 
-/** Require canonical caller provenance and preserve the diagnostics on refusal. */
-function verifyCaller(source: string, resolveTags = defaultCanonicalTagResolver) {
-  const evidence = inspectReleaseCaller(source, resolveTags);
-  assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
+/** Offline receipt for the canonical commit and its dist/release-continuation.js bytes. */
+interface PlannerReceipt {
+  version: string;
+  commit: string;
+  digest: string;
 }
 
-/** Bind the tested planner to the bytes from its own installed release commit. */
-function verifyPlannerBytes(installed: Uint8Array, published: Uint8Array) {
+const plannerReceipts = new Map<string, PlannerReceipt>([
+  ['v2026.11.15', { version: '2026.11.15', commit: 'c29fe88470401fb0515563b066a18de821f19029', digest: '7b60d9b5fb538fd3ffa37dacf9080e8d6cf185a36f6b8ade8545aefc685257a5' }],
+  ['v2026.11.22', { version: '2026.11.22', commit: '1d9f9daba721f2cb8bec4aef69ca54402b08350e', digest: '138aacbd03d6cb6c91c7e6324f8229eb495934b331ac650d7bbfa69f33bc0730' }],
+]);
+
+/** Bind the planner that will execute to the independently verified workflow receipt. */
+function verifyPlannerBytes(installed: Uint8Array, receipt: PlannerReceipt) {
   const installedDigest = createHash('sha256').update(installed).digest('hex');
-  const publishedDigest = createHash('sha256').update(published).digest('hex');
-  assert.equal(installedDigest, publishedDigest, 'Installed planner bytes differ from the verified release commit');
+  assert.equal(installedDigest, receipt.digest, 'Installed planner bytes differ from the verified release commit');
 }
 
-/** Resolve the installed planner release independently of the workflow caller pin. */
-async function verifiedInstalledPlanner() {
-  const { version } = JSON.parse(readFileSync(installedPackage, 'utf8')) as { version: string };
-  assert.match(version, /^\d{4}\.\d{1,2}\.\d{1,2}(?:-\d+)?$/u);
-  const [date, suffix] = version.split('-');
-  const tag = 'v' + date.split('.').map(part => part.padStart(2, '0')).join('.') + (suffix === undefined ? '' : '-' + suffix);
-  const commit = defaultCanonicalTagResolver(tag)[tag];
-  assert.match(commit, /^[a-f0-9]{40}$/u, 'Installed planner must resolve to a canonical release commit');
-  const source = await fetch(`https://raw.githubusercontent.com/unbraind/pm-ops/${commit}/dist/release-continuation.js`,
-    { redirect: 'error', signal: AbortSignal.timeout(20_000) });
-  assert.ok(source.ok, `Cannot read the canonical planner at ${tag}: HTTP ${source.status}`);
-  verifyPlannerBytes(readFileSync(installedPlanner), new Uint8Array(await source.arrayBuffer()));
-  return { version, commit };
+/** Validate the exact caller and executable without making network requests. */
+function verifiedCallerPlanner(source: string, installed: Uint8Array, receipts = plannerReceipts): PlannerReceipt {
+  let selected: PlannerReceipt | undefined;
+  const resolveTags = (tag: string) => {
+    selected = receipts.get(tag);
+    return selected === undefined ? {} : { [tag]: selected.commit };
+  };
+  const evidence = inspectReleaseCaller(source, resolveTags);
+  assert.ok(selected, 'No offline planner receipt for the workflow release tag');
+  assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
+  verifyPlannerBytes(installed, selected);
+  return selected;
 }
 
 test('caller provenance rejects unrelated SHA and changed planner bytes while allowing independent workflow bumps', () => {
@@ -111,24 +114,35 @@ test('caller provenance rejects unrelated SHA and changed planner bytes while al
   const pin = original.getIn(['jobs', 'release', 'uses'], true);
   assert.ok(isScalar(pin));
   const older = 'a'.repeat(40), newer = 'b'.repeat(40);
-  const tags = { 'v2026.11.15': older, 'v2026.11.22': newer };
+  const oldBytes = Buffer.from('prior planner fixture'), newBytes = Buffer.from('changed planner fixture');
+  const receipts = new Map([
+    ['v2026.11.15', { version: '2026.11.15', commit: older, digest: releaseDigest(oldBytes) }],
+    ['v2026.11.22', { version: '2026.11.22', commit: newer, digest: releaseDigest(newBytes) }],
+  ]);
   const prefix = 'unbraind/pm-ops/.github/workflows/daily-release.yml@';
   pin.value = prefix + older;
   pin.comment = ' v2026.11.15';
-  verifyCaller(original.toString(), () => tags);
+  assert.equal(verifiedCallerPlanner(original.toString(), oldBytes, receipts).commit, older);
   pin.value = prefix + newer;
   pin.comment = ' v2026.11.22';
-  verifyCaller(original.toString(), () => tags);
+  assert.throws(() => verifiedCallerPlanner(original.toString(), oldBytes, receipts), /Installed planner bytes differ/);
+  assert.equal(verifiedCallerPlanner(original.toString(), newBytes, receipts).commit, newer);
+  assert.throws(() => verifiedCallerPlanner(original.toString(), Buffer.concat([newBytes, Buffer.from(' ')]), receipts), /Installed planner bytes differ/);
   pin.value = prefix + 'f'.repeat(40);
-  assert.throws(() => verifyCaller(original.toString(), () => tags), /exact canonical pm-ops release tag/);
-  const planner = Buffer.from('verified planner fixture');
-  verifyPlannerBytes(planner, Buffer.from(planner));
-  assert.throws(() => verifyPlannerBytes(Buffer.concat([planner, Buffer.from(' ')]), planner), /Installed planner bytes differ/);
+  assert.throws(() => verifiedCallerPlanner(original.toString(), newBytes, receipts), /exact canonical pm-ops release tag/);
+  pin.comment = ' v2026.12.01';
+  assert.throws(() => verifiedCallerPlanner(original.toString(), newBytes, receipts), /No offline planner receipt/);
 });
 
-test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate', async () => {
-  verifyCaller(text);
-  const planner = await verifiedInstalledPlanner();
+test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate offline', t => {
+  const previousOffline = process.env.PM_OPS_OFFLINE;
+  process.env.PM_OPS_OFFLINE = '1';
+  t.after(() => {
+    if (previousOffline === undefined) delete process.env.PM_OPS_OFFLINE;
+    else process.env.PM_OPS_OFFLINE = previousOffline;
+  });
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('Release tests require only local inputs'));
+  const planner = verifiedCallerPlanner(text, readFileSync(installedPlanner));
   const { with: inputs, permissions } = caller.jobs.release;
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
   assert.equal(permissions['id-token'], 'write');

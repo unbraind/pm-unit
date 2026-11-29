@@ -86,7 +86,7 @@ const output = fitEnvelope(host, envelope(packet));
 
 Explanations include every intermediate formula in `derivation_witnesses`, with each dependency quantity delivered once. Shared dependency graphs use a deduplicated traversal.
 
-The exported operations are `createQuantitySet`, `recordQuantity`, `declareDomain`, `declarePartition`, `deriveQuantity`, `convertQuantity`, `compareQuantities`, `explainQuantity`, `quantityPacket` and `readQuantitySet`. Each takes a `Host` and a strict typed request. The same functions serve pm-context, pm-brief, pm-hypothesis and pm-rl in process. An embedding application supplies an authorized `PmClient`-shaped lifecycle port plus four explicit guarantees. Set `native_item_cas`, `create_if_absent`, `authorized` and `owner_snapshot` to true only when the port enforces guarded updates, exclusive creation, caller access and a coherent read of the selected item and its revision.
+The exported operations are `createQuantitySet`, `recordQuantity`, `declareDomain`, `declarePartition`, `deriveQuantity`, `convertQuantity`, `compareQuantities`, `explainQuantity`, `quantityPacket` and `readQuantitySet`. Each takes a `Host` and a strict typed request. The same functions serve pm-context, pm-brief, pm-hypothesis and pm-rl in process. An embedding application supplies an authorized `PmClient`-shaped port that returns a coherent selected-owner snapshot. It declares `native_item_cas` and `create_if_absent`. Existing ports use that same contract. A port can also explicitly assert `authorized` and `owner_snapshot`. A supplied assertion must be true.
 
 `QuantitySetSchema`, `QuantityInputSchema`, `UnitCodeSchema`, `UnitResultSchema`, all request schemas, `RationalSchema`, `IntervalSchema`, `ProvenanceSchema` and `ExpressionSchema` are public strict contracts. Pure `rational`, `arithmetic`, `convert`, `order`, `digest`, `canonical`, `readState` and `evaluateQuantityExpression` have no storage dependency. `UnitRefusal` carries `{code,message,remedy,retryable,details}`. Write receipts separate the original committed result and digest from the current owner revision, and include replay status and CAS attempts.
 
@@ -149,7 +149,7 @@ Retain denominator witnesses and budget refusals in compressed agent context.
 
 ## Without git
 
-All runtime commands and SDK functions work in a plain tracker without Git on PATH. No repository, branch, subprocess, side database or package journal is needed. Only development tasks such as commit auditing and release automation use Git. The same conformance cases run against independent directory clients and injected, access-scoped SDK clients sharing a no-Git tracker. Database and remote adapters need their own conformance runs (pm-cli issues 1399, 1587 and 1588). Unsupported capability declarations return `backend_unsupported` before storage access.
+All runtime commands and SDK functions work in a plain tracker without Git on PATH. No repository, branch, subprocess, side database or package journal is needed. Only development tasks such as commit auditing and release automation use Git. The same conformance cases run against independent directory clients and injected, access-scoped SDK clients sharing a no-Git tracker. Database and remote adapters need their own conformance runs (pm-cli issues 1399, 1587 and 1588). Missing atomicity guarantees and explicit authorization or snapshot denials return `backend_unsupported` before storage access.
 
 ## Safety and first-release limits
 

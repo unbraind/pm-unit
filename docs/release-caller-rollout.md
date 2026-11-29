@@ -16,6 +16,8 @@ For pm-unit, run 45436158753 uploaded a verified candidate and stopped at the np
 
 The package owner must verify or configure the GitHub Actions trusted publisher for `unbraind/pm-unit` and its calling workflow `release.yml`, select the `npm publish` action, and confirm main publication approval when ready. Retain the next approved run, candidate digest, published integrity, release commit, registry provenance and recovery outcome. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 
-The workflow pin is checked against its canonical tag. Separately, the test resolves the installed planner’s package release and verifies its bytes against that commit before it exercises the installed planner with queued checks, failed preparation, a missing archive, a changed package and an ambiguous publication attempt. The fixture records the installed planner’s commit. Dependabot can update the workflow tag and SHA independently of that package version. A verified registry result permits recovery using the original candidate.
+The reconciliation test runs offline. Its fixture pairs each reviewed workflow tag and SHA with the SHA-256 of the planner at that commit. The test verifies the installed module against the receipt for the selected workflow before exercising queued checks, failed preparation, missing or changed archives, and ambiguous publication attempts. The fixture records the verified workflow commit. A verified registry result permits recovery using the original candidate.
+
+A workflow update can reuse installed planner bytes when their digest matches the receipt for the new pin. A changed planner requires matching installed bytes. An unfamiliar pin requires a receipt obtained from the canonical tag and the planner at its commit. Prepare those inputs before the offline gate runs.
 
 Tracking: [pm-unit-release](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/epics/pm-unit-release.toon)

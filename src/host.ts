@@ -7,8 +7,16 @@ import { insist } from './errors.ts';
 export interface Host {
   /** Already authorized native item lifecycle port; backend selection stays host-owned. */
   client: Pick<PmClient, 'get' | 'create' | 'update' | 'readItemRevision' | 'withExpectedItemRevisions' | 'listAllComplete'>;
-  /** Conformance assertion supplied by the embedding host. */
-  capabilities: { native_item_cas: boolean; create_if_absent: boolean; authorized: boolean; owner_snapshot: boolean; provider: string };
+  /** Existing clients attest to authorization and coherent reads through the native port contract. */
+  capabilities: {
+    native_item_cas: boolean;
+    create_if_absent: boolean;
+    provider: string;
+    /** Optional explicit authorization assertion. A supplied value must be true. */
+    authorized?: boolean;
+    /** Optional explicit selected-owner snapshot assertion. A supplied value must be true. */
+    owner_snapshot?: boolean;
+  };
   /** Host-pinned whole-envelope fitter. */
   fitOutputEnvelope?: typeof fitOutputEnvelope;
   /** Read-only package settings; activation and reads never migrate them. */
@@ -24,8 +32,8 @@ export interface Host {
 export function capable(host: Host): void {
   const guarantees = host.capabilities;
   insist(guarantees?.native_item_cas === true && guarantees.create_if_absent === true, 'backend_unsupported', 'Provider must guarantee native guarded updates and create-if-absent');
-  insist(guarantees.authorized === true, 'backend_unsupported', 'Provider must enforce authorization for the selected owner');
-  insist(guarantees.owner_snapshot === true, 'backend_unsupported', 'Provider must read the complete owner and its revision in one snapshot');
+  insist(!('authorized' in guarantees) || guarantees.authorized === true, 'backend_unsupported', 'Provider must enforce authorization for the selected owner');
+  insist(!('owner_snapshot' in guarantees) || guarantees.owner_snapshot === true, 'backend_unsupported', 'Provider must read the complete owner and its revision in one snapshot');
 }
 /** Guarantees of the authorized native directory SDK used by the CLI and directory adapter. */
 export function directoryCapabilities(): Host['capabilities'] {
