@@ -16,8 +16,14 @@ For pm-unit, run 45436158753 uploaded a verified candidate and stopped at the np
 
 The package owner must verify or configure the GitHub Actions trusted publisher for `unbraind/pm-unit` and its calling workflow `release.yml`, select the `npm publish` action, and confirm main publication approval when ready. Retain the next approved run, candidate digest, published integrity, release commit, registry provenance and recovery outcome. [npm trusted publishing](https://docs.npmjs.com/trusted-publishers/)
 
-The reconciliation test runs offline. Its fixture pairs each reviewed workflow tag and SHA with the SHA-256 of the planner at that commit. The test verifies the installed module against the receipt for the selected workflow before exercising queued checks, failed preparation, missing or changed archives, and ambiguous publication attempts. The fixture records the verified workflow commit. A verified registry result permits recovery using the original candidate.
+The offline suite exercises the packaged planner contract with synthetic release evidence. It checks the caller’s schedule, approval and permissions independently. The release attestation gate verifies canonical caller provenance.
 
-A workflow update can reuse installed planner bytes when their digest matches the receipt for the new pin. A changed planner requires matching installed bytes. An unfamiliar pin requires a receipt obtained from the canonical tag and the planner at its commit. Prepare those inputs before the offline gate runs.
+For an exact-source check, preload the caller’s canonical pm-ops tag into a local bare Git repository with the canonical GitHub remote. Then run the same reconciliation assertions against the selected TypeScript source.
+
+```sh
+PM_UNIT_RELEASE_TOOLS="$tools_git_dir" PM_OPS_OFFLINE=1 node --test test/release-workflow.test.ts
+```
+
+The check resolves the tag to a commit, verifies the workflow SHA and Git blob IDs, and follows the workflow’s checkout and adapter to `release-continuation.ts`. It exercises queued checks, failed preparation, missing or changed archives and ambiguous publication attempts. A verified registry result permits recovery using the original candidate. Each workflow update selects its own Git objects, with no receipt-list edit. CI wiring for this optional check would need to preload the canonical source objects.
 
 Tracking: [pm-unit-release](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/epics/pm-unit-release.toon)

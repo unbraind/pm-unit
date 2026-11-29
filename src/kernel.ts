@@ -160,7 +160,9 @@ function trackLegacy(legacy: { fits: boolean } | undefined, values: Fraction[]):
   if (legacy?.fits) legacy.fits = values.every(value => fits(reduced(...value)));
 }
 /** Remedy available to comparison and subtraction for different semantic labels. */
-export const semanticMappingRemedy = 'Use matching semantic kinds or select a reviewed semantic mapping with declaration_id after matching dimension, subject, population and window';
+export function semanticMappingRemedy(selector = 'declaration_id'): string {
+  return `Use matching semantic kinds or select a reviewed semantic mapping with ${selector} after matching dimension, subject, population and window`;
+}
 /** Shared deterministic evaluator for admitted state; no shell or expression evaluation. */
 export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: boolean }): Quantity {
   const left = quantity(state, ast.left); const right = quantity(state, ast.right); const additive = ast.op === 'add' || ast.op === 'subtract';
@@ -170,7 +172,7 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
       const mismatch = incompatibility(left, right);
       const partitionRemedy = 'Record disjoint member populations with matching dimension, meaning, subject and window, then select a reviewed partition';
       const remedy = ast.op === 'add' ? partitionRemedy
-        : mismatch === 'semantic_mismatch' ? semanticMappingRemedy : 'Record matching dimension, subject, population and window for subtraction';
+        : mismatch === 'semantic_mismatch' ? semanticMappingRemedy() : 'Record matching dimension, subject, population and window for subtraction';
       insist(mismatch === null, mismatch ?? 'invalid_input', 'Operands have incompatible context', remedy);
       insist(ast.op !== 'add', 'unsafe_overlap', 'A disjoint additive partition is not witnessed', partitionRemedy);
     }

@@ -121,9 +121,16 @@ for (const unknown of [false, true]) test(`mapping CLI and SDK return identical 
   const recovered = await declareDomain(host, input);
   assert.equal(recovered.replayed, true);
   assert.deepEqual(review.data, { ...recovered, replayed: false });
-  const query = { id, left: 'left', right: 'right', declaration_id: 'review' };
+  const pair = { left: 'left', right: 'right' };
+  const unavailable = (await run('compare', pair)).data;
+  assert.ok(unavailable && 'remedy' in unavailable && unavailable.reason === 'semantic_mismatch');
+  const selector = /CLI --([a-z-]+) <id>/u.exec(unavailable.remedy)?.[1];
+  assert.equal(selector, 'declaration');
+  const sdkAdvice = await compareQuantities(host, { id, ...pair });
+  assert.match(sdkAdvice.remedy, /SDK declaration_id/u);
+  const query = { id, ...pair, declaration_id: 'review' };
   const sdk = await compareQuantities(host, query);
-  const cli = await run('compare', { left: 'left', right: 'right', declaration: 'review' });
+  const cli = await run('compare', { ...pair, [selector]: 'review' });
   assert.deepEqual(cli.data, sdk);
   assert.ok(cli.source_revisions.some(ref => ref.item_id === 'review-source'));
   assert.equal(sdk.reason, unknown ? 'unknown_operand' : null);

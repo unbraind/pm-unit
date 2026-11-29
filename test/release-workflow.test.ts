@@ -1,13 +1,18 @@
 /** Contracts owned by callers while the released workflow owns release execution. */
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
-import { decideReleaseContinuation, releaseConfigDigest, releaseDigest, verifyReleaseHandoff } from '../node_modules/pm-ops/dist/release-continuation.js';
+import * as installedPlanner from '../node_modules/pm-ops/dist/release-continuation.js';
 import type { ContinuationEvidence, ReleaseCandidate } from '../node_modules/pm-ops/dist/release-continuation.js';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { test } from 'node:test';
+import type { TestContext } from 'node:test';
 import { isScalar, parseDocument } from 'yaml';
 import { inspectReleaseCaller } from 'pm-ops/release-caller';
+import { gitEnvironment } from '../scripts/environment.ts';
 
 /** Inputs and permissions the package deliberately passes to the shared transaction. */
 interface ReleaseCaller {
@@ -75,76 +80,151 @@ test('package-owned approval and preparation inputs are preserved', () => {
 });
 });
 
-const installedPlanner = new URL('../node_modules/pm-ops/dist/release-continuation.js', import.meta.url);
-
-/** Offline receipt for the canonical commit and its dist/release-continuation.js bytes. */
-interface PlannerReceipt {
-  version: string;
-  commit: string;
-  digest: string;
+/** Objects supplied by a preloaded canonical Git repository or by a fixture. */
+interface ReleaseTools {
+  tagCommit: (tag: string) => string;
+  readBlob: (commit: string, path: string) => { oid: string; content: string };
 }
 
-const plannerReceipts = new Map<string, PlannerReceipt>([
-  ['v2026.11.15', { version: '2026.11.15', commit: 'c29fe88470401fb0515563b066a18de821f19029', digest: '7b60d9b5fb538fd3ffa37dacf9080e8d6cf185a36f6b8ade8545aefc685257a5' }],
-  ['v2026.11.22', { version: '2026.11.22', commit: '1d9f9daba721f2cb8bec4aef69ca54402b08350e', digest: '138aacbd03d6cb6c91c7e6324f8229eb495934b331ac650d7bbfa69f33bc0730' }],
-]);
+/** Plans are exercised through the same exports for either source or packaged contract tests. */
+type Planner = typeof installedPlanner;
+const reusablePath = '.github/workflows/daily-release.yml';
+const adapterPath = 'scripts/release-continuation.ts';
+const plannerPath = 'release-continuation.ts';
 
-/** Bind the planner that will execute to the independently verified workflow receipt. */
-function verifyPlannerBytes(installed: Uint8Array, receipt: PlannerReceipt) {
-  const installedDigest = createHash('sha256').update(installed).digest('hex');
-  assert.equal(installedDigest, receipt.digest, 'Installed planner bytes differ from the verified release commit');
+/** Compute the Git blob ID independently of the path lookup. */
+function blobId(content: string): string {
+  return createHash('sha1').update(`blob ${Buffer.byteLength(content)}\0`).update(content).digest('hex');
 }
 
-/** Validate the exact caller and executable without making network requests. */
-function verifiedCallerPlanner(source: string, installed: Uint8Array, receipts = plannerReceipts): PlannerReceipt {
-  let selected: PlannerReceipt | undefined;
-  const resolveTags = (tag: string) => {
-    selected = receipts.get(tag);
-    return selected === undefined ? {} : { [tag]: selected.commit };
+/** Verify the bytes read from a tree entry before interpreting or loading them. */
+function pinnedBlob(tools: ReleaseTools, commit: string, path: string): string {
+  const { oid, content } = tools.readBlob(commit, path);
+  assert.equal(blobId(content), oid, `Release source blob differs at ${path}`);
+  return content;
+}
+
+/** Resolve the caller's canonical tag and trace the executable selected by that workflow. */
+function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
+  let tag = '', commit = '';
+  const resolveTags = (name: string) => {
+    tag = name;
+    commit = tools.tagCommit(name);
+    return { [name]: commit };
   };
   const evidence = inspectReleaseCaller(source, resolveTags);
-  assert.ok(selected, 'No offline planner receipt for the workflow release tag');
   assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
-  verifyPlannerBytes(installed, selected);
-  return selected;
+  const exactWorkflow = parseDocument(pinnedBlob(tools, commit, reusablePath), { uniqueKeys: true });
+  assert.deepEqual(exactWorkflow.errors, []);
+  const upstream = exactWorkflow.toJS() as {
+    jobs?: { reconcile?: { steps?: { uses?: string; with?: { repository?: string; ref?: string }; run?: string }[] } };
+  };
+  const steps = upstream.jobs?.reconcile?.steps ?? [];
+  assert.ok(steps.some(step => step.uses?.startsWith('actions/checkout@') &&
+    step.with?.repository === 'unbraind/pm-ops' && step.with.ref === '${{ job.workflow_sha }}'), 'Reconciliation must check out its own tools commit');
+  assert.ok(steps.some(step => step.run?.includes('/' + adapterPath) && step.run.includes('CONTINUATION_SCRIPT=')),
+    'The workflow must select the TypeScript continuation adapter');
+  assert.ok(steps.some(step => step.run?.trim() === 'node "$CONTINUATION_SCRIPT" probe'), 'Reconciliation must run the selected adapter');
+  const adapter = pinnedBlob(tools, commit, adapterPath);
+  assert.match(adapter, /import\s*\{[^}]*\bdecideReleaseContinuation\b[^}]*\}\s*from\s*["']\.\.\/release-continuation\.ts["']/u,
+    'The workflow adapter must import the TypeScript planner');
+  return { commit, version: tag.slice(1), source: pinnedBlob(tools, commit, plannerPath) };
 }
 
-test('caller provenance rejects unrelated SHA and changed planner bytes while allowing independent workflow bumps', () => {
-  const original = parseDocument(text);
-  const pin = original.getIn(['jobs', 'release', 'uses'], true);
+/** Read immutable Git objects with lazy fetching and replacement objects disabled. */
+function localReleaseTools(directory: string): ReleaseTools {
+  const env = { ...gitEnvironment(process.env), GIT_NO_LAZY_FETCH: '1', GIT_NO_REPLACE_OBJECTS: '1' };
+  /** Git reads only the preloaded canonical repository. */
+  const git = (...args: string[]) => execFileSync('git', ['--git-dir', directory, ...args], { env, encoding: 'utf8', timeout: 10000 });
+  assert.equal(git('remote', 'get-url', 'origin').trim(), 'https://github.com/unbraind/pm-ops.git');
+  return {
+    tagCommit: tag => git('rev-parse', '--verify', `refs/tags/${tag}^{commit}`).trim(),
+    readBlob: (commit, path) => {
+      const object = `${commit}:${path}`;
+      return { oid: git('rev-parse', '--verify', object).trim(), content: git('show', object) };
+    },
+  };
+}
+
+/** Execute the exact dependency-free TypeScript planner in an isolated module directory. */
+function loadSourcePlanner(t: TestContext, source: string): Planner {
+  const directory = mkdtempSync(join(tmpdir(), 'unit-planner-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  writeFileSync(join(directory, 'package.json'), '{"type":"module"}');
+  const file = join(directory, plannerPath);
+  writeFileSync(file, source);
+  return createRequire(import.meta.url)(file) as Planner;
+}
+
+/** Disable remote lookup and fetch for the duration of a release contract. */
+function offline(t: TestContext): void {
+  const previous = process.env.PM_OPS_OFFLINE;
+  process.env.PM_OPS_OFFLINE = '1';
+  t.after(() => {
+    if (previous === undefined) delete process.env.PM_OPS_OFFLINE;
+    else process.env.PM_OPS_OFFLINE = previous;
+  });
+  t.mock.method(globalThis, 'fetch', async () => assert.fail('Release tests require only local inputs'));
+}
+
+test('caller provenance rejects unrelated SHA and changed source bytes while allowing independent workflow bumps', t => {
+  offline(t);
+  const changed = parseDocument(text);
+  const pin = changed.getIn(['jobs', 'release', 'uses'], true);
   assert.ok(isScalar(pin));
   const older = 'a'.repeat(40), newer = 'b'.repeat(40);
-  const oldBytes = Buffer.from('prior planner fixture'), newBytes = Buffer.from('changed planner fixture');
-  const receipts = new Map([
-    ['v2026.11.15', { version: '2026.11.15', commit: older, digest: releaseDigest(oldBytes) }],
-    ['v2026.11.22', { version: '2026.11.22', commit: newer, digest: releaseDigest(newBytes) }],
+  const tags = new Map([['v2026.11.22', older], ['v2026.11.27', newer]]);
+  const module = 'export function releaseDigest(value: string): string { return "source:" + value; }';
+  const objects = new Map([
+    [reusablePath, 'jobs:\n  reconcile:\n    steps:\n      - uses: actions/checkout@fixture\n        with:\n          repository: unbraind/pm-ops\n          ref: ${{ job.workflow_sha }}\n      - run: CONTINUATION_SCRIPT=/tools/scripts/release-continuation.ts\n      - run: node "$CONTINUATION_SCRIPT" probe\n'],
+    [adapterPath, 'import { decideReleaseContinuation } from "../release-continuation.ts";'],
+    [plannerPath, module],
   ]);
+  const tools: ReleaseTools = {
+    tagCommit: tag => tags.get(tag) ?? '',
+    readBlob: (commit, path) => {
+      assert.ok(commit === older || commit === newer);
+      const content = objects.get(path)!;
+      return { oid: blobId(content), content };
+    },
+  };
   const prefix = 'unbraind/pm-ops/.github/workflows/daily-release.yml@';
   pin.value = prefix + older;
-  pin.comment = ' v2026.11.15';
-  assert.equal(verifiedCallerPlanner(original.toString(), oldBytes, receipts).commit, older);
-  pin.value = prefix + newer;
   pin.comment = ' v2026.11.22';
-  assert.throws(() => verifiedCallerPlanner(original.toString(), oldBytes, receipts), /Installed planner bytes differ/);
-  assert.equal(verifiedCallerPlanner(original.toString(), newBytes, receipts).commit, newer);
-  assert.throws(() => verifiedCallerPlanner(original.toString(), Buffer.concat([newBytes, Buffer.from(' ')]), receipts), /Installed planner bytes differ/);
+  assert.equal(selectWorkflowPlanner(changed.toString(), tools).commit, older);
+  pin.value = prefix + newer;
+  pin.comment = ' v2026.11.27';
+  const selected = selectWorkflowPlanner(changed.toString(), tools);
+  assert.equal(selected.commit, newer);
+  assert.equal(loadSourcePlanner(t, selected.source).releaseDigest('fixture'), 'source:fixture');
+  const changedModule = module.replace('source:', 'updated:');
+  const changedTools: ReleaseTools = { ...tools, readBlob: (commit, path) => {
+    if (commit === newer && path === plannerPath) return { oid: blobId(changedModule), content: changedModule };
+    return tools.readBlob(commit, path);
+  } };
+  const updated = selectWorkflowPlanner(changed.toString(), changedTools);
+  assert.equal(loadSourcePlanner(t, updated.source).releaseDigest('fixture'), 'updated:fixture');
+  assert.throws(() => selectWorkflowPlanner(changed.toString(), { ...tools, readBlob: (commit, path) => {
+    const blob = tools.readBlob(commit, path);
+    return path === plannerPath ? { ...blob, content: 'stale source' } : blob;
+  } }), /Release source blob differs/);
+  objects.set(adapterPath, 'import { decideReleaseContinuation } from "../dist/release-continuation.js";');
+  assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /must import the TypeScript planner/);
   pin.value = prefix + 'f'.repeat(40);
-  assert.throws(() => verifiedCallerPlanner(original.toString(), newBytes, receipts), /exact canonical pm-ops release tag/);
+  assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/);
   pin.comment = ' v2026.12.01';
-  assert.throws(() => verifiedCallerPlanner(original.toString(), newBytes, receipts), /No offline planner receipt/);
+  assert.throws(() => selectWorkflowPlanner(changed.toString(), tools), /exact canonical pm-ops release tag/);
 });
 
 test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate offline', t => {
-  const previousOffline = process.env.PM_OPS_OFFLINE;
-  process.env.PM_OPS_OFFLINE = '1';
-  t.after(() => {
-    if (previousOffline === undefined) delete process.env.PM_OPS_OFFLINE;
-    else process.env.PM_OPS_OFFLINE = previousOffline;
-  });
-  t.mock.method(globalThis, 'fetch', async () => assert.fail('Release tests require only local inputs'));
-  const planner = verifiedCallerPlanner(text, readFileSync(installedPlanner));
+  offline(t);
   const { with: inputs, permissions } = caller.jobs.release;
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
+  const toolsDirectory = process.env.PM_UNIT_RELEASE_TOOLS;
+  const selected = toolsDirectory ? selectWorkflowPlanner(text, localReleaseTools(toolsDirectory)) : undefined;
+  const { decideReleaseContinuation, releaseConfigDigest, releaseDigest, verifyReleaseHandoff } =
+    selected ? loadSourcePlanner(t, selected.source) : installedPlanner;
+  if (selected) t.diagnostic(`Executed workflow TypeScript planner for ${selected.commit}`);
   assert.equal(permissions['id-token'], 'write');
   assert.ok(inputs['reconcile-only'].toString().includes(caller.on.schedule[1].cron));
   const repository = 'unbraind/pm-unit', workflow = '.github/workflows/release.yml';
@@ -155,8 +235,8 @@ test('caller reconciliation holds queued checks and binds failed-release recover
     workflow, version: '2026.11.29', tag: 'v2026.11.29', packageName: manifest.name,
     notesSha256: releaseDigest(notes), packageSha256: releaseDigest(bytes),
     packageIntegrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64'),
-    cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: planner.version,
-    toolsSha: planner.commit, configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
+    cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: selected?.version ?? manifest.devDependencies['pm-ops'],
+    toolsSha: selected?.commit ?? 'd'.repeat(40), configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
   };
   const evidence: ContinuationEvidence = {
     repository, defaultBranch: 'main', workflow, configDigest: candidate.configDigest,
