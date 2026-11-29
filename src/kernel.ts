@@ -3,20 +3,24 @@ import { parse, RationalSchema, UnitCodeSchema, QuantityInputSchema, QuantitySet
 import type { Rational, Quantity, QuantitySet, UnitCode, Expression, DomainDeclaration, SemanticCompatibility } from './schema.ts';
 /** Exact rational reduction, including safe negative zero and precision limits. */
 export function rational(value: Rational): Rational {
-  const input = parse(RationalSchema, value); let n = BigInt(input.numerator); let d = BigInt(input.denominator);
-  let a = n < 0n ? -n : n; let b = d;
-  while (b !== 0n) { const next = a % b; a = b; b = next; }
-  n /= a; d /= a;
-  return { numerator: n.toString(), denominator: d.toString() };
+  const input = parse(RationalSchema, value);
+  return reduced(BigInt(input.numerator), BigInt(input.denominator));
 }
-/** Normalize a checked intermediate without unsafe floating point arithmetic. */
-function checked(n: bigint, d: bigint): Rational {
+/** Reduce a fraction without applying the transport precision limit. */
+function reduced(n: bigint, d: bigint): Rational {
   insist(d !== 0n, 'divide_by_zero', 'The exact denominator is zero', 'Record a nonzero denominator witness');
-  if (d < 0n) { n = -n; d = -d; }
   let a = n < 0n ? -n : n; let b = d;
   while (b !== 0n) { const next = a % b; a = b; b = next; }
-  const result = { numerator: (n / a).toString(), denominator: (d / a).toString() };
-  insist(result.numerator.replace('-', '').length <= 80 && result.denominator.length <= 80, 'limit_exceeded', 'Exact rational precision exceeds eighty digits', 'Partition the calculation or submit smaller exact operands');
+  return { numerator: (n / a).toString(), denominator: (d / a).toString() };
+}
+/** The precision limit applies to canonical fractions. */
+function fits(result: Rational): boolean {
+  return result.numerator.replace('-', '').length <= 80 && result.denominator.length <= 80;
+}
+/** Serialize an exact result after reducing it. */
+function checked(n: bigint, d: bigint): Rational {
+  const result = reduced(n, d);
+  insist(fits(result), 'limit_exceeded', 'Exact rational precision exceeds eighty digits', 'Partition the calculation or submit smaller exact operands');
   return result;
 }
 /** Internal numerator and positive denominator, free of transport precision limits. */
@@ -28,17 +32,17 @@ function fraction(value: Rational): Fraction {
   return [BigInt(numerator), BigInt(denominator)];
 }
 
-/** Apply the precision limit once, after reducing the result of the operation. */
-function combine([a, b]: Fraction, [c, d]: Fraction, op: Expression['op']): Rational {
-  if (op === 'add') return checked(a * d + c * b, b * d);
-  if (op === 'subtract') return checked(a * d - c * b, b * d);
-  if (op === 'multiply') return checked(a * c, b * d);
-  return checked(a * d, b * c);
+/** Combine exact intermediates and keep the sign in the numerator. */
+function combine([a, b]: Fraction, [c, d]: Fraction, op: Expression['op']): Fraction {
+  if (op === 'add') return [a * d + c * b, b * d];
+  if (op === 'subtract') return [a * d - c * b, b * d];
+  if (op === 'multiply') return [a * c, b * d];
+  return c < 0n ? [-a * d, -b * c] : [a * d, b * c];
 }
 /** Exact four-operation arithmetic with checked final precision. */
 export function arithmetic(left: Rational, right: Rational, op: Expression['op']): Rational {
   insist(['add', 'subtract', 'multiply', 'divide'].includes(op), 'invalid_input', 'Unsupported arithmetic operation');
-  return combine(fraction(left), fraction(right), op);
+  return checked(...combine(fraction(left), fraction(right), op));
 }
 /** Compare exact fractions without serializing a converted intermediate. */
 function orderFractions([a, b]: Fraction, [c, d]: Fraction): -1 | 0 | 1 {
@@ -151,14 +155,24 @@ export function expressionDeclaration(state: QuantitySet, ast: Expression): Doma
 export function evaluateQuantityExpression(raw: QuantitySet, expression: Expression): Quantity {
   const state = readState(raw); const ast = parse(ExpressionSchema, expression); return evaluate(state, ast);
 }
+/** Track whether every intermediate would fit the precision policy of earlier readers. */
+function trackLegacy(legacy: { fits: boolean } | undefined, values: Fraction[]): void {
+  if (legacy?.fits) legacy.fits = values.every(value => fits(reduced(...value)));
+}
+/** Remedy available to comparison and subtraction for different semantic labels. */
+export const semanticMappingRemedy = 'Use matching semantic kinds or select a reviewed semantic mapping with declaration_id after matching dimension, subject, population and window';
 /** Shared deterministic evaluator for admitted state; no shell or expression evaluation. */
-export function evaluate(state: QuantitySet, ast: Expression): Quantity {
+export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: boolean }): Quantity {
   const left = quantity(state, ast.left); const right = quantity(state, ast.right); const additive = ast.op === 'add' || ast.op === 'subtract';
   const declaration = expressionDeclaration(state, ast);
   if (additive) {
     if (!declaration) {
-      const mismatch = incompatibility(left, right); insist(mismatch === null, mismatch ?? 'invalid_input', 'Operands have incompatible context', 'Record matching observations or explicitly review a disjoint additive partition');
-      insist(ast.op !== 'add', 'unsafe_overlap', 'A disjoint additive partition is not witnessed', 'Record a reviewed partition with exact operand pins and evidence');
+      const mismatch = incompatibility(left, right);
+      const partitionRemedy = 'Record disjoint member populations with matching dimension, meaning, subject and window, then select a reviewed partition';
+      const remedy = ast.op === 'add' ? partitionRemedy
+        : mismatch === 'semantic_mismatch' ? semanticMappingRemedy : 'Record matching dimension, subject, population and window for subtraction';
+      insist(mismatch === null, mismatch ?? 'invalid_input', 'Operands have incompatible context', remedy);
+      insist(ast.op !== 'add', 'unsafe_overlap', 'A disjoint additive partition is not witnessed', partitionRemedy);
     }
   } else {
     insist(left.subject_ref === right.subject_ref && left.population_key === right.population_key && left.population_digest === right.population_digest, 'population_mismatch', 'Multiplicative populations differ', 'Record operands on the same explicit population and window');
@@ -170,10 +184,11 @@ export function evaluate(state: QuantitySet, ast: Expression): Quantity {
     else { insist(ast.op === 'divide' && units[left.unit_code].dimension === units[right.unit_code].dimension, 'unsupported_unit', 'Compound dimensions are deferred in the first release', 'Use a dimensionless scale or a same-dimension exact ratio'); unit = 'ratio'; rightUnit = left.unit_code; }
   } else rightUnit = left.unit_code;
   const valueRight = right.value === null ? null : scaled(right.value, right.unit_code, rightUnit);
+  trackLegacy(legacy, valueRight === null ? [] : [valueRight]);
   if (ast.op === 'divide' && valueRight !== null) insist(valueRight[0] !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
   const mergedProvenance = [...new Map([...left.provenance, ...right.provenance, ...(declaration?.evidence ?? [])].map(ref => [digest(ref), ref])).values()];
   insist(mergedProvenance.length <= 16, 'limit_exceeded', 'Derived quantity would retain more than sixteen distinct source fragments', 'Use operands with fewer distinct sources or partition the calculation');
-  const result = { ...left, quantity_id: 'evaluated', value: left.value === null || valueRight === null ? null : combine(fraction(left.value), valueRight, ast.op), unit_code: unit,
+  const result = { ...left, quantity_id: 'evaluated', value: left.value === null || valueRight === null ? null : checked(...combine(fraction(left.value), valueRight, ast.op)), unit_code: unit,
     ...(declaration ? { population_key: declaration.population_key, population_digest: declaration.population_digest } : {}),
     semantic_kind: `${ast.op}.${digest([left.semantic_kind, right.semantic_kind])}`,
     provenance: mergedProvenance, notes: '', acquisition: 'estimated' as const,
@@ -184,8 +199,10 @@ export function evaluate(state: QuantitySet, ast: Expression): Quantity {
     const l = left.uncertainty ?? { lower: left.value!, upper: left.value! }; const r = right.uncertainty ?? { lower: right.value!, upper: right.value! };
     const bounds = [r.lower, r.upper].map(value => scaled(value, right.unit_code, rightUnit));
     if (ast.op === 'divide') insist(!(bounds[0][0] <= 0n && bounds[1][0] >= 0n), 'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
-    const corners = [l.lower, l.upper].flatMap(a => bounds.map(b => combine(fraction(a), b, ast.op))).sort(order);
-    result.uncertainty = { lower: corners[0], upper: corners[3] };
+    const corners = [l.lower, l.upper].flatMap(a => bounds.map(b => combine(fraction(a), b, ast.op)));
+    trackLegacy(legacy, [...bounds, ...corners]);
+    corners.sort(orderFractions);
+    result.uncertainty = { lower: checked(...corners[0]), upper: checked(...corners[3]) };
   }
   return normalizeQuantity(result);
 }
@@ -216,7 +233,9 @@ export function readState(raw: unknown): QuantitySet {
   const available = new Set(state.observations.map(row => row.quantity_id));
   for (const row of state.derivations) {
     insist(row.operands.every(operand => available.has(operand.quantity_id)), 'invalid_record', 'Derivation dependencies are not acyclic');
-    const expected = { ...evaluate(state, row.expression), quantity_id: row.quantity.quantity_id, notes: row.quantity.notes };
+    const legacy = state.version === 4 ? undefined : { fits: true };
+    const expected = { ...evaluate(state, row.expression, legacy), quantity_id: row.quantity.quantity_id, notes: row.quantity.notes };
+    insist(legacy?.fits !== false, 'invalid_record', 'Derivation requires the newer owner precision policy');
     insist(canonical(expected) === canonical(row.quantity), 'invalid_record', 'Derived result does not reproduce its exact witnesses'); available.add(row.quantity.quantity_id);
   }
   insist(Buffer.byteLength(canonical(state)) <= 65536, 'limit_exceeded', 'Quantity owner exceeds 64 KiB', 'Create a successor or partition the quantity set; do not evict receipts');

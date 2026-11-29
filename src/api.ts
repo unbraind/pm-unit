@@ -4,7 +4,7 @@ import type { Host, Snapshot } from './host.ts';
 import { insist, UnitRefusal, refusal } from './errors.ts';
 import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
 import type { QuantitySet, Quantity, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
-import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands } from './kernel.ts';
+import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands, semanticMappingRemedy } from './kernel.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
   /** Canonical native identity. */
@@ -96,7 +96,12 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
   if ('quantity' in input) next = input.quantity;
   else {
     insist(input.quantity_id !== input.expression.left && input.quantity_id !== input.expression.right, 'derivation_cycle', 'Derivation cannot reference itself');
-    next = { ...evaluate(state, input.expression), quantity_id: input.quantity_id, notes: input.notes };
+    const legacy = state.version === 4 ? undefined : { fits: true };
+    next = { ...evaluate(state, input.expression, legacy), quantity_id: input.quantity_id, notes: input.notes };
+    if (legacy?.fits === false) {
+      state.version = 4;
+      state.precision_policy = 'final-bounds-v1';
+    }
   }
   insist(![...state.observations, ...state.derivations.map(row => row.quantity)].some(row => row.quantity_id === next.quantity_id), 'operation_conflict', 'Immutable quantity identity already exists', 'Use its original replay key or append a correction with supersedes');
   if (next.supersedes) insist(state.observations.some(row => row.quantity_id === next.supersedes), 'invalid_input', 'Correction must name an existing observation');
@@ -162,7 +167,7 @@ export async function compareQuantities(host: Host, raw: CompareQuantitiesInput)
     left, right,
     comparison_witness: { ...(declaration ? { declaration } : {}), across_windows: input.across_windows, left_time_window: left.time_window, right_time_window: right.time_window,
       held_constant: contextMismatch === null || contextMismatch === 'window_mismatch' ? { subject_ref: left.subject_ref, population_key: left.population_key, population_digest: left.population_digest, semantic_kind: left.semantic_kind, dimension: units[left.unit_code].dimension } : null },
-    remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : ordering === null ? 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals' : 'Retain source witnesses; numerical agreement does not verify the source claim' };
+    remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : mismatch === 'semantic_mismatch' ? semanticMappingRemedy : ordering === null ? 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals' : 'Retain source witnesses; numerical agreement does not verify the source claim' };
 }
 /** Complete transitive dependency witness; never truncates operands or denominators. */
 export function explanation(state: QuantitySet, key: string, seen = new Set<string>()): { quantity: Quantity; derivation: QuantitySet['derivations'][number] | null; dependencies: Quantity[]; derivation_witnesses: DerivationWitness[]; declarations?: DomainDeclaration[] } {

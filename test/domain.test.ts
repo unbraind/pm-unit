@@ -6,7 +6,7 @@ import extension, {
   compareQuantities, convertQuantity, declareDomain, declarePartition, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
   quantityPacket, readQuantitySet, readState, recordQuantity, QuantitySetSchema, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal,
 } from '../dist/index.js';
-import type { Host, Quantity, SemanticCompatibility, UnitResult } from '../dist/index.js';
+import type { Expression, Host, Quantity, SemanticCompatibility, UnitResult } from '../dist/index.js';
 import { readFileSync } from 'node:fs';
 import { partitionRequest } from './partition-helpers.ts';
 import { fixture, hasCode, historyEvents, request } from './helpers.ts';
@@ -298,4 +298,122 @@ test('operator rules allow distinct numerator and denominator labels and documen
     assert.match(text, /Division permits distinct semantic kinds without a mapping/u);
     assert.doesNotMatch(text, /Different semantic kinds require an explicit pinned mapping\./u);
   }
+});
+
+test('newly evaluable derivations promote both legacy owner formats before commit', async t => {
+  const wide = 10n ** 80n;
+  for (const version of [1, 2]) {
+    const { host, id, pmRoot } = await mappingFixture(t, {
+      semantic_kind: 'elapsed_latency', unit_code: 'm',
+      value: integer((version === 1 ? wide : -wide) / 100n),
+      ...(version === 2 ? { population_key: 'other', population_digest: digest('other') } : {}),
+    }, { unit_code: 'cm', value: integer(wide - 1n) });
+    let expression: Expression = { op: 'subtract', left: 'left', right: 'right' };
+    if (version === 2) {
+      const partition = await partitionRequest(host, id);
+      await declarePartition(host, partition);
+      expression = { ...expression, op: 'add', declaration_id: partition.declaration.declaration_id };
+    }
+    const before = await readQuantitySet(host, id);
+    assert.equal(before.state.version, version);
+    assert.equal(before.state.precision_policy, undefined);
+    assert.deepEqual(evaluateQuantityExpression(before.state, expression).value, integer(-1n));
+    const events = await historyEvents(pmRoot, id);
+    const request = { id, revision: before.revision, op: 'wide-result', quantity_id: 'wide-result', expression };
+    await deriveQuantity(host, request);
+    const after = await readQuantitySet(host, id);
+    assert.equal(after.state.version, 4);
+    assert.equal(after.state.precision_policy, 'final-bounds-v1');
+    assert.deepEqual(after.state.derivations[0].quantity.value, integer(-1n));
+    assert.equal((await deriveQuantity(host, request)).replayed, true);
+    assert.equal(await historyEvents(pmRoot, id), events + 1);
+    const { precision_policy, ...result } = after.state;
+    assert.equal(precision_policy, 'final-bounds-v1');
+    assert.throws(() => readState(result), hasCode('invalid_record'));
+    assert.throws(() => readState({ ...result, version }), hasCode('invalid_record'));
+    assert.equal(QuantitySetSchema.safeParse({ ...after.state, version }).success, false);
+  }
+});
+
+/** Generate nearly cancelling endpoints and an optional perturbation of the upper difference. */
+function intervalReadings(power: bigint, perturbation = 0n) {
+  const p = 10n ** power;
+  const q = p + 1n;
+  /** Construct the exact witness without using the package arithmetic. */
+  const fraction = (n: bigint, d: bigint) => ({ numerator: String(n), denominator: String(d) });
+  const value = fraction(1n, 2n);
+  const left = { value, uncertainty: { lower: fraction(1n, p), upper: fraction(q + 1n, q) } };
+  const right = { value, unit_code: 's' as const, uncertainty: { lower: fraction(1n, q + perturbation), upper: fraction(p + 1n, p) } };
+  return { left, right };
+}
+
+test('only exact interval extrema are subject to the storage limit', async t => {
+  for (const power of [41n, 45n, 79n]) {
+    const { left, right } = intervalReadings(power);
+    const { host, id, input } = await mappingFixture(t, right, left);
+    const expected = { lower: integer(-1n), upper: integer(1n) };
+    let revision = input.revision;
+    if (power === 45n) {
+      const alias = await recordQuantity(host, await request(host, id, 'same-label', { ...right, semantic_kind: 'elapsed_latency' }));
+      const appended = await deriveQuantity(host, { id, op: 'legacy-interval', revision: alias.revision, quantity_id: 'legacy-interval',
+        expression: { op: 'subtract', left: 'left', right: 'same-label' } });
+      const { state } = await readQuantitySet(host, id);
+      assert.equal(state.version, 4);
+      assert.equal(state.precision_policy, 'final-bounds-v1');
+      assert.deepEqual(state.derivations[0].quantity.uncertainty, expected);
+      revision = appended.revision;
+    }
+    const review = await declareDomain(host, { ...input, revision, declaration: { ...input.declaration, direction: 'symmetric' } });
+    const expression = { op: 'subtract' as const, left: 'left', right: 'right', declaration_id: input.declaration.declaration_id };
+    const { state } = await readQuantitySet(host, id);
+    for (const ast of [expression, { ...expression, left: expression.right, right: expression.left }]) {
+      const result = evaluateQuantityExpression(state, ast);
+      assert.deepEqual(result.value, integer(0n));
+      assert.deepEqual(result.uncertainty, expected);
+    }
+    await deriveQuantity(host, { id, op: 'difference', revision: review.revision, quantity_id: 'difference', expression });
+    assert.deepEqual((await explainQuantity(host, { id, quantity: 'difference' })).quantity.uncertainty, expected);
+  }
+
+  const { left, right } = intervalReadings(45n, 1n);
+  const { host, id, input, pmRoot } = await mappingFixture(t, right, left);
+  const events = await historyEvents(pmRoot, id);
+  await assert.rejects(declareDomain(host, input), hasCode('limit_exceeded'));
+  assert.equal((await readQuantitySet(host, id)).revision, input.revision);
+  assert.equal(await historyEvents(pmRoot, id), events);
+});
+
+test('arithmetic refusal suggests a review that the requested operator accepts', async t => {
+  const { host, id, input, pmRoot } = await mappingFixture(t);
+  const ast = { op: 'subtract' as const, left: 'left', right: 'right' };
+  const current = await readQuantitySet(host, id);
+  const request = { id, op: 'recover', revision: current.revision, quantity_id: 'delta', expression: ast };
+  let remedy: string | undefined;
+  await assert.rejects(deriveQuantity(host, request), error => {
+    assert.ok(error instanceof UnitRefusal && error.code === 'semantic_mismatch');
+    assert.match(error.remedy, /semantic mapping.*declaration_id/u);
+    assert.doesNotMatch(error.remedy, /partition/u);
+    remedy = error.remedy;
+    return true;
+  });
+  const harness = await createExtensionTestHarness(extension, { capabilities: ['commands', 'schema', 'renderers'] });
+  t.after(() => harness.deactivate());
+  const command = 'unit derive';
+  const failure = await harness.runCommand({ command, pmRoot, args: [id],
+    options: { op: request.op, revision: request.revision, input: JSON.stringify({ quantity_id: 'delta', expression: ast }) } });
+  assert.equal((failure.result as UnitResult).refusal?.remedy, remedy);
+  for (const format of ['json', 'toon'] as const) {
+    const output = await harness.runRendererOverride({ command, format, result: failure.result });
+    const decoded = format === 'json' ? JSON.parse(String(output.rendered)) : decodeToon(String(output.rendered));
+    assert.equal((decoded as UnitResult).refusal?.remedy, remedy);
+  }
+  assert.match((await compareQuantities(host, { id, left: ast.left, right: ast.right })).remedy, /semantic mapping/u);
+  await assert.rejects(deriveQuantity(host, { ...request, expression: { ...ast, op: 'add' } }), error => {
+    assert.ok(error instanceof UnitRefusal && error.code === 'semantic_mismatch');
+    assert.match(error.remedy, /matching dimension, meaning, subject and window.*reviewed partition/u);
+    return true;
+  });
+  const reviewed = await declareDomain(host, input);
+  await deriveQuantity(host, { ...request, revision: reviewed.revision, expression: { ...ast, declaration_id: input.declaration.declaration_id } });
+  assert.deepEqual((await explainQuantity(host, { id, quantity: 'delta' })).quantity.value, integer(60n));
 });

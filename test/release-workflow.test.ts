@@ -7,6 +7,7 @@ import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { test } from 'node:test';
 import { isScalar, parseDocument } from 'yaml';
+import { defaultCanonicalTagResolver, inspectReleaseCaller } from 'pm-ops/release-caller';
 
 /** Inputs and permissions the package deliberately passes to the shared transaction. */
 interface ReleaseCaller {
@@ -74,29 +75,61 @@ test('package-owned approval and preparation inputs are preserved', () => {
 });
 });
 
-// The installed planner was matched byte-for-byte to dist/release-continuation.js
-// at this workflow commit. Refresh the pair when updating the reviewed workflow pin.
-const plannerCommit = '1d9f9daba721f2cb8bec4aef69ca54402b08350e';
-const plannerDigest = '138aacbd03d6cb6c91c7e6324f8229eb495934b331ac650d7bbfa69f33bc0730';
-const plannerBytes = readFileSync(new URL('../node_modules/pm-ops/dist/release-continuation.js', import.meta.url));
+const installedPackage = new URL('../node_modules/pm-ops/package.json', import.meta.url);
+const installedPlanner = new URL('../node_modules/pm-ops/dist/release-continuation.js', import.meta.url);
 
-/** Bind the recovery test to independently checked workflow and planner coordinates. */
-function verifiedPlanner(uses: string, bytes: Uint8Array) {
-  const prefix = 'unbraind/pm-ops/.github/workflows/daily-release.yml@';
-  assert.equal(uses, prefix + plannerCommit, 'Release caller and independently verified planner must identify the same commit');
-  assert.equal(createHash('sha256').update(bytes).digest('hex'), plannerDigest, 'Installed planner bytes differ from the verified workflow commit');
-  return plannerCommit;
+/** Require canonical caller provenance and preserve the diagnostics on refusal. */
+function verifyCaller(source: string, resolveTags = defaultCanonicalTagResolver) {
+  const evidence = inspectReleaseCaller(source, resolveTags);
+  assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
 }
 
-test('caller provenance rejects an unrelated SHA and changed planner bytes', () => {
-  const { uses } = caller.jobs.release;
-  assert.equal(verifiedPlanner(uses, plannerBytes), plannerCommit);
-  assert.throws(() => verifiedPlanner(uses.replace(/@[a-f0-9]{40}$/u, '@' + 'f'.repeat(40)), plannerBytes), /same commit/);
-  assert.throws(() => verifiedPlanner(uses, Buffer.concat([plannerBytes, Buffer.from(' ')])), /Installed planner bytes differ/);
+/** Bind the tested planner to the bytes from its own installed release commit. */
+function verifyPlannerBytes(installed: Uint8Array, published: Uint8Array) {
+  const installedDigest = createHash('sha256').update(installed).digest('hex');
+  const publishedDigest = createHash('sha256').update(published).digest('hex');
+  assert.equal(installedDigest, publishedDigest, 'Installed planner bytes differ from the verified release commit');
+}
+
+/** Resolve the installed planner release independently of the workflow caller pin. */
+async function verifiedInstalledPlanner() {
+  const { version } = JSON.parse(readFileSync(installedPackage, 'utf8')) as { version: string };
+  assert.match(version, /^\d{4}\.\d{1,2}\.\d{1,2}(?:-\d+)?$/u);
+  const [date, suffix] = version.split('-');
+  const tag = 'v' + date.split('.').map(part => part.padStart(2, '0')).join('.') + (suffix === undefined ? '' : '-' + suffix);
+  const commit = defaultCanonicalTagResolver(tag)[tag];
+  assert.match(commit, /^[a-f0-9]{40}$/u, 'Installed planner must resolve to a canonical release commit');
+  const source = await fetch(`https://raw.githubusercontent.com/unbraind/pm-ops/${commit}/dist/release-continuation.js`,
+    { redirect: 'error', signal: AbortSignal.timeout(20_000) });
+  assert.ok(source.ok, `Cannot read the canonical planner at ${tag}: HTTP ${source.status}`);
+  verifyPlannerBytes(readFileSync(installedPlanner), new Uint8Array(await source.arrayBuffer()));
+  return { version, commit };
+}
+
+test('caller provenance rejects unrelated SHA and changed planner bytes while allowing independent workflow bumps', () => {
+  const original = parseDocument(text);
+  const pin = original.getIn(['jobs', 'release', 'uses'], true);
+  assert.ok(isScalar(pin));
+  const older = 'a'.repeat(40), newer = 'b'.repeat(40);
+  const tags = { 'v2026.11.15': older, 'v2026.11.22': newer };
+  const prefix = 'unbraind/pm-ops/.github/workflows/daily-release.yml@';
+  pin.value = prefix + older;
+  pin.comment = ' v2026.11.15';
+  verifyCaller(original.toString(), () => tags);
+  pin.value = prefix + newer;
+  pin.comment = ' v2026.11.22';
+  verifyCaller(original.toString(), () => tags);
+  pin.value = prefix + 'f'.repeat(40);
+  assert.throws(() => verifyCaller(original.toString(), () => tags), /exact canonical pm-ops release tag/);
+  const planner = Buffer.from('verified planner fixture');
+  verifyPlannerBytes(planner, Buffer.from(planner));
+  assert.throws(() => verifyPlannerBytes(Buffer.concat([planner, Buffer.from(' ')]), planner), /Installed planner bytes differ/);
 });
 
-test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate', () => {
-  const { uses, with: inputs, permissions } = caller.jobs.release;
+test('caller reconciliation holds queued checks and binds failed-release recovery to the archived candidate', async () => {
+  verifyCaller(text);
+  const planner = await verifiedInstalledPlanner();
+  const { with: inputs, permissions } = caller.jobs.release;
   const manifest = JSON.parse(readFileSync('package.json', 'utf8'));
   assert.equal(permissions['id-token'], 'write');
   assert.ok(inputs['reconcile-only'].toString().includes(caller.on.schedule[1].cron));
@@ -108,8 +141,8 @@ test('caller reconciliation holds queued checks and binds failed-release recover
     workflow, version: '2026.11.29', tag: 'v2026.11.29', packageName: manifest.name,
     notesSha256: releaseDigest(notes), packageSha256: releaseDigest(bytes),
     packageIntegrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64'),
-    cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: manifest.devDependencies['pm-ops'],
-    toolsSha: verifiedPlanner(uses, plannerBytes), configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
+    cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: planner.version,
+    toolsSha: planner.commit, configDigest: releaseConfigDigest(inputs), runId: 1, runAttempt: 1, npmPublish: true,
   };
   const evidence: ContinuationEvidence = {
     repository, defaultBranch: 'main', workflow, configDigest: candidate.configDigest,
