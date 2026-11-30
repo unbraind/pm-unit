@@ -95,7 +95,11 @@ const plannerPath = 'release-continuation.ts';
 const relocateTools = 'mv "$GITHUB_WORKSPACE/.pm-ops-release-tools" "$RUNNER_TEMP/pm-ops-release-tools"';
 const exportProvenance = 'printf \'PROVENANCE_SCRIPT=%s/pm-ops-release-tools/scripts/verify-registry-provenance.ts\\n\' "$RUNNER_TEMP" >> "$GITHUB_ENV"';
 const exportSigner = 'printf \'PUBLISHING_WORKFLOW_REF=%s\\nPROVENANCE_SIGNER_WORKFLOW=%s\\n\' "$PUBLISHING_WORKFLOW_REF" "$PUBLISHING_WORKFLOW_REF" >> "$GITHUB_ENV"';
-const runtimeFloor = 'node "${CONTINUATION_SCRIPT%/scripts/*}/dist/continuation-runtime.js"';
+const runtimeEntry = 'dist/continuation-runtime.js';
+const runtimeFloor = 'node "${CONTINUATION_SCRIPT%/scripts/*}/' + runtimeEntry + '"';
+const approvedMain = "inputs.release-enabled && github.ref == 'refs/heads/main'";
+const verifyReleaseCommand = 'node "$CONTINUATION_SCRIPT" verify';
+const handoffOutputs = ['receipt', 'artifact_id', 'runId', 'action'] as const;
 const signerBinding = '${{ job.workflow_ref }}';
 const reconcileBindings = {
   GH_TOKEN: 'github.token', RELEASE_CONFIG: 'toJSON(inputs)', CALLER_WORKFLOW: 'github.workflow_ref', TRIGGER_SHA: 'github.sha',
@@ -111,7 +115,7 @@ interface ReleaseStep {
   if?: string;
   shell?: string;
   uses?: string;
-  with?: { path?: string; repository?: string; ref?: string };
+  with?: { path?: string; repository?: string; ref?: string; 'artifact-ids'?: string; 'run-id'?: string };
   env?: Record<string, string>;
   run?: string;
 }
@@ -124,7 +128,34 @@ const inputTypeDefaults = new Map<string, WorkflowInput>([['boolean', false], ['
 interface ReusableWorkflow {
   defaults?: { run?: { shell?: string } };
   on?: { workflow_call?: { inputs?: Record<string, { type: string; default?: WorkflowInput }> } };
-  jobs?: { reconcile?: { steps?: ReleaseStep[]; 'runs-on'?: string; defaults?: { run?: { shell?: string } } } };
+  jobs?: {
+    reconcile?: { if?: string; steps?: ReleaseStep[]; 'runs-on'?: string; defaults?: { run?: { shell?: string } }; outputs?: Record<string, string> };
+    release?: { needs?: string | string[]; env?: Record<string, string>; steps?: ReleaseStep[] };
+  };
+}
+
+/** Require the approved main condition to admit hourly reconciliation. */
+function assertReconciliationGuard(condition: string | undefined): void {
+  const expression = condition?.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/u, '$1').replace(/\s+/gu, ' ');
+  assert.equal(expression, approvedMain, 'Reconciliation must run on approved main even in hourly mode');
+}
+
+/** Verify the job outputs and their consumers in the pinned release handoff. */
+function assertReleaseHandoff(workflow: ReusableWorkflow): void {
+  const { reconcile, release } = workflow.jobs ?? {};
+  for (const output of handoffOutputs) {
+    assert.equal(reconcile?.outputs?.[output], '${{ steps.probe.outputs.' + output + ' }}', 'Reconciliation must expose the probe output ' + output);
+  }
+  assert.ok([release?.needs].flat().includes('reconcile'), 'Release must depend on reconciliation');
+  assert.equal(release?.env?.CANDIDATE_RECEIPT, '${{ needs.reconcile.outputs.receipt }}', 'Release must bind CANDIDATE_RECEIPT to the reconciled receipt');
+  const steps = release?.steps ?? [];
+  const verify = steps.findIndex(step => step.run?.trim() === verifyReleaseCommand);
+  const download = steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
+  assert.ok(verify >= 0 && !steps[verify].if && !Object.hasOwn(steps[verify].env ?? {}, 'CANDIDATE_RECEIPT'),
+    'Verify must inherit the reconciled receipt');
+  assert.ok(download >= 0 && download < verify && !steps[download].if, 'Release must download the reconciled artifact before verify');
+  assert.equal(steps[download].with?.['artifact-ids'], '${{ needs.reconcile.outputs.artifact_id }}', 'Release must download by the reconciled artifact ID');
+  assert.equal(steps[download].with?.['run-id'], '${{ needs.reconcile.outputs.runId }}', 'Release must download from the reconciled run');
 }
 
 /** Require a shell that executes the pinned commands, applying step, job and workflow precedence. */
@@ -171,7 +202,9 @@ function workflowAdapterPath(steps: ReleaseStep[], defaultShell: string) {
   assert.ok(steps.slice(index + 1, probe).every(next => next.run?.trim() === runtimeFloor && !next.if),
     'Unexpected step between the adapter setup and probe');
   for (const runStep of steps.slice(index, probe + 1)) assertWorkflowShell(runStep, defaultShell);
-  return { path, step: steps[probe] };
+  // Bash % selects the shortest /scripts/* suffix, including for a nested adapter.
+  const runtime = probe > index + 1 ? posix.join(path.slice(0, Math.max(0, path.lastIndexOf('/scripts/'))), runtimeEntry) : undefined;
+  return { path, step: steps[probe], runtime };
 }
 
 /** Read the pinned job's declared environment before supplying any synthetic context values. */
@@ -221,9 +254,12 @@ function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
   const upstream = exactWorkflow.toJS() as ReusableWorkflow;
   const job = upstream.jobs?.reconcile;
   assert.match(job?.['runs-on'] ?? '', /^ubuntu-(?:latest|\d{2}\.\d{2})(?:-arm)?$/u, 'Probe output parsing requires an Ubuntu reconciliation runner');
+  assertReconciliationGuard(job?.if);
   const defaultShell = job?.defaults?.run?.shell ?? upstream.defaults?.run?.shell ?? 'bash';
-  const { path, step } = workflowAdapterPath(job?.steps ?? [], defaultShell);
+  const { path, step, runtime } = workflowAdapterPath(job?.steps ?? [], defaultShell);
+  if (runtime) pinnedBlob(tools, commit, runtime);
   const bindings = workflowProbeBindings(exactWorkflow, step);
+  assertReleaseHandoff(upstream);
   const planner = importedPlannerPath(pinnedBlob(tools, commit, path), path);
   const defaults = Object.fromEntries(Object.entries(upstream.on?.workflow_call?.inputs ?? {}).map(([name, input]) => {
     const fallback = inputTypeDefaults.get(input.type);
@@ -248,7 +284,9 @@ function localReleaseTools(directory: string): ReleaseTools {
     tagCommit: tag => git(['rev-parse', '--verify', `refs/tags/${tag}^{commit}`]).trim(),
     readBlob: (commit, path) => {
       const object = `${commit}:${path}`;
-      return { oid: git(['rev-parse', '--verify', object]).trim(), content: git(['show', object]) };
+      const oid = /^100(?:644|755) blob ([a-f0-9]{40})\t/u.exec(git(['ls-tree', '-z', commit, '--', path]))?.[1];
+      assert.ok(oid, 'Missing regular file in the pinned workflow tree: ' + path);
+      return { oid, content: git(['show', object]) };
     },
   };
 }
@@ -420,6 +458,8 @@ function assertProbeReceipt(outputs: Map<string, string>, expected: ProbeEvidenc
   const receipt = outputs.get('receipt');
   assert.ok(receipt, 'Probe must emit the archived receipt');
   assert.deepEqual(JSON.parse(receipt), expected, 'Probe receipt must match the archived candidate and artifact ID');
+  assert.equal(outputs.get('artifact_id'), String(expected.artifactId), 'Probe must emit the archived artifact ID separately');
+  assert.equal(outputs.get('runId'), String(expected.candidate.runId), 'Probe must emit the archived run ID separately');
 }
 
 /** Inspect the result of perturbing the selected decision while keeping the adapter unchanged. */
@@ -468,7 +508,8 @@ function offline(t: TestContext): void {
 /** Build the same checkout, environment and probe wiring used in the reusable workflow. */
 function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): string {
   const env = Object.fromEntries(Object.entries(reconcileBindings).map(([key, expression]) => [key, '${{ ' + expression + ' }}']));
-  return stringify({ jobs: { reconcile: { 'runs-on': 'ubuntu-latest', env, steps: [
+  const outputs = Object.fromEntries(handoffOutputs.map(output => [output, '${{ steps.probe.outputs.' + output + ' }}']));
+  return stringify({ jobs: { reconcile: { if: approvedMain, 'runs-on': 'ubuntu-latest', env, outputs, steps: [
     { uses: 'actions/checkout@fixture', with: { repository: 'unbraind/pm-ops', ref: '${{ job.workflow_sha }}', path: '.pm-ops-release-tools' } },
     { shell: 'bash', env: { PUBLISHING_WORKFLOW_REF: signerBinding }, run: [
       relocateTools, "printf 'CONTINUATION_SCRIPT=%s/pm-ops-release-tools/" + path + "\\n' \"$RUNNER_TEMP\" >> \"$GITHUB_ENV\"",
@@ -476,7 +517,13 @@ function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): str
     ].join('\n') },
     ...additionalSteps,
     { id: 'probe', shell: 'bash', run: 'node "$CONTINUATION_SCRIPT" probe' },
-  ] } } });
+  ] }, release: {
+    needs: 'reconcile', env: { CANDIDATE_RECEIPT: '${{ needs.reconcile.outputs.receipt }}' },
+    steps: [
+      { uses: 'actions/download-artifact@fixture', with: { 'artifact-ids': '${{ needs.reconcile.outputs.artifact_id }}', 'run-id': '${{ needs.reconcile.outputs.runId }}' } },
+      { run: verifyReleaseCommand },
+    ],
+  } } });
 }
 
 test('caller provenance rejects unrelated SHA and changed source bytes while allowing independent workflow bumps', t => {
@@ -701,9 +748,10 @@ test('caller reconciliation holds queued checks and binds failed-release recover
 });
 
 /** Supply immutable source objects for mutation proofs without network or a pinned tag fixture. */
-function probeTools(adapter: string, planner: string, workflow = workflowFixture(adapterPath)): ReleaseTools {
+function probeTools(adapter: string, planner: string, workflow = workflowFixture(adapterPath), hasRuntime = true): ReleaseTools {
   const commit = caller.jobs.release.uses.split('@')[1];
   const objects = new Map([[reusablePath, workflow], [adapterPath, adapter], [plannerPath, planner]]);
+  if (hasRuntime) objects.set(runtimeEntry, 'export {};');
   return { tagCommit: () => commit, readBlob: (pin, path) => {
     assert.equal(pin, commit);
     const content = objects.get(path);
@@ -713,11 +761,53 @@ function probeTools(adapter: string, planner: string, workflow = workflowFixture
 }
 
 /** Select a workflow fixture whose adapter and planner are valid source objects. */
-function selectFixtureWorkflow(workflow: string) {
+function selectFixtureWorkflow(workflow: string, hasRuntime = true) {
   const adapter = 'import { decideReleaseContinuation } from "../release-continuation.ts";';
   const planner = 'export function decideReleaseContinuation() {}';
-  return selectWorkflowPlanner(text, probeTools(adapter, planner, workflow));
+  return selectWorkflowPlanner(text, probeTools(adapter, planner, workflow, hasRuntime));
 }
+
+test('probe requires the runtime file when the pinned workflow runs its preflight', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath, [{ run: runtimeFloor, shell: 'bash' }]);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  assert.throws(() => selectFixtureWorkflow(control, false), /Missing release fixture object dist\/continuation-runtime\.js/);
+  assert.equal(selectFixtureWorkflow(workflowFixture(adapterPath), false).adapter, adapterPath);
+});
+
+test('approved hourly reconciliation cannot be skipped or bypass approval', t => {
+  offline(t);
+  const workflow = parseDocument(workflowFixture(adapterPath));
+  const guard = ['jobs', 'reconcile', 'if'];
+  assert.equal(selectFixtureWorkflow(workflow.toString()).adapter, adapterPath);
+  for (const condition of [approvedMain + ' && !inputs.reconcile-only', "github.ref == 'refs/heads/main'", 'inputs.release-enabled']) {
+    workflow.setIn(guard, condition);
+    assert.throws(() => selectFixtureWorkflow(workflow.toString()), /must run on approved main even in hourly mode/);
+  }
+  workflow.deleteIn(guard);
+  assert.throws(() => selectFixtureWorkflow(workflow.toString()), /must run on approved main even in hourly mode/);
+});
+
+test('release handoff requires the pinned receipt and both artifact selectors', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const release = ['jobs', 'release'];
+  const paths = [
+    { path: ['jobs', 'reconcile', 'outputs', 'receipt'], message: /must expose the probe output receipt/ },
+    { path: [...release, 'env', 'CANDIDATE_RECEIPT'], message: /must bind CANDIDATE_RECEIPT/ },
+    { path: [...release, 'steps', 0, 'with', 'artifact-ids'], message: /must download by the reconciled artifact ID/ },
+    { path: [...release, 'steps', 0, 'with', 'run-id'], message: /must download from the reconciled run/ },
+  ];
+  for (const { path, message } of paths) {
+    const changed = parseDocument(control);
+    changed.deleteIn(path);
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), message);
+  }
+  const shadowed = parseDocument(control);
+  shadowed.setIn([...release, 'steps', 1, 'env', 'CANDIDATE_RECEIPT'], '');
+  assert.throws(() => selectFixtureWorkflow(shadowed.toString()), /must inherit the reconciled receipt/);
+});
 
 test('probe inherits declared reconciliation bindings from the pinned YAML job', t => {
   offline(t);
@@ -830,9 +920,12 @@ test('adapter probe rejects startup failure and planner bypass despite the corre
   const imports = 'import { decideReleaseContinuation } from "../release-continuation.ts";\nimport { appendFileSync } from "node:fs";\n';
   const invoke = 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=" + decideReleaseContinuation(check) + "\\n");';
   const receipt = { candidate: assertReconciliation(installedPlanner).candidate, artifactId: 17 };
-  const writeReceipt = 'appendFileSync(process.env.GITHUB_OUTPUT!, ' + JSON.stringify('receipt=' + JSON.stringify(receipt) + '\n') + ');';
+  const write = (name: string, value: string | number) => 'appendFileSync(process.env.GITHUB_OUTPUT!, ' + JSON.stringify(name + '=' + value + '\n') + ');';
+  const writeReceipt = write('receipt', JSON.stringify(receipt));
+  const writeArtifactId = write('artifact_id', receipt.artifactId);
+  const writeRunId = write('runId', receipt.candidate.runId);
   const program = 'if (process.argv[2] !== "probe") throw new Error("Unexpected mode");\n'
-    + 'const check = await (await fetch("https://fixture.invalid/check")).json();\n' + invoke + '\n' + writeReceipt;
+    + 'const check = await (await fetch("https://fixture.invalid/check")).json();\n' + [invoke, writeReceipt, writeArtifactId, writeRunId].join('\n');
   const base = { configuration: evaluatedScheduledInputs(true), receipt, repository: 'example/daily-release', workflow: '.github/workflows/release.yml',
     head: 'a'.repeat(40), cli: {} };
   const blocked = { ...base, http: { 'https://fixture.invalid/check': 'QUEUED' } };
@@ -847,6 +940,8 @@ test('adapter probe rejects startup failure and planner bypass despite the corre
   assert.throws(() => assertProbeDecisions(start(program.replace(writeReceipt, '')), [], green), /must emit the archived receipt/);
   assert.throws(() => assertProbeDecisions(start(program.replace('\\"artifactId\\":17', '\\"artifactId\\":18')), [], green),
     /must match the archived candidate and artifact ID/);
+  assert.throws(() => assertProbeDecisions(start(program.replace(writeArtifactId, '')), [], green), /must emit the archived artifact ID separately/);
+  assert.throws(() => assertProbeDecisions(start(program.replace(writeRunId, '')), [], green), /must emit the archived run ID separately/);
   assert.throws(() => assertProbeDecisions(start('throw new Error("adapter startup regression");\n' + program), [blocked], green), /adapter startup regression/);
   assert.throws(() => assertProbeDecisions(start(program.replace(invoke, 'appendFileSync(process.env.GITHUB_OUTPUT!, "action=publish\\n");')), [blocked], green),
     /must refuse incomplete protection/);
