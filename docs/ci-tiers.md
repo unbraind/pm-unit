@@ -76,3 +76,12 @@ The workflow contracts strictly parse all three tier YAML files, exercise each P
 classifier against data and executable paths, and verify one full gate per matrix
 job, self-hosted setup, the runner expression and non-cancelling deep concurrency.
 Full-depth execution remains post-merge deep-CI evidence.
+
+## Generated issue sync changelog
+
+The gated GitHub issue sync runs `npm run changelog:full` after import, then
+checks the candidate with `npm run changelog:check`. The check calls the same
+script with `--check`, so both use the same release policy and the check leaves
+the candidate bytes intact. An untagged package release keeps its version and
+date heading, with imported closed issues under `Closed`. Leave
+`--no-pending-release` out of the sync invocation to preserve that heading.

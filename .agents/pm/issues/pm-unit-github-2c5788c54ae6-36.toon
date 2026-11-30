@@ -6,8 +6,22 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#36","github_author:unbraind"
 created_at: "2026-11-22T12:13:39Z"
-updated_at: "2026-11-26T12:47:26.330Z"
+updated_at: "2026-11-30T23:44:41.277Z"
 author: pm-github
+comments[4]{created_at,author,text}:
+  "2026-11-30T23:35:40.669Z",codex-agent,"Reused the imported issue. The original generated head changed the release heading to Unreleased; the replacement generated head used the newer reusable workflow and passed both Node jobs. This change will make the caller own one renderer invocation for generation and verification, with a regression using a real tracker."
+  "2026-11-30T23:43:53.563Z",codex-agent,"Reproduced exact historical generated head a260f27e7fcc72f5166574af5edc77dfd0c77f17 with its pinned dependencies. The legacy --no-pending-release invocation produced Unreleased and retained the closed issue. The checker exited 1 with tracker_changed. Caller-policy regeneration restored 2026.11.6 - 2026-11-06, kept the Closed entry, passed the checker and produced identical bytes on repeat. Both Node jobs passed on the replacement generated head 5037f454378c67c9f414649087fa3f6514656fe9."
+  "2026-11-30T23:43:56.113Z",codex-agent,"Revert proof in disposable copies with the new tests retained: adding --no-pending-release flipped the expected heading, removing closed from the render filter lost the imported entry, and dropping --check caused the drift refusal assertion to fail. Restoring the duplicated checker command and removing the explicit workflow hook each failed their contract assertion. The current workflow and checker share changelog:full. Tracker bytes and history are stable across checking and repeat generation."
+  "2026-11-30T23:44:30.957Z",codex-agent,"Targeted gates: linked workflow and changelog tests 11/11 through pm test --run --progress, corpus review 4/4, corpus privacy 3/3, and two core privacy tests 2/2. Typecheck, lint and docstrings passed. The sync has one repository caller and writes Markdown from a native tracker read. Prepend and release notes are separate operations. Existing pm-unit#46 covers npm trusted publishing and pm-ops#292 covers resumed release dates. The local coverage and full release gates are reserved for CI."
+files[4]{path,scope}:
+  .github/workflows/pm-github-sync.yml,project
+  package.json,project
+  test/changelog-sync.test.ts,project
+  test/release-workflow.test.ts,project
+tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/changelog-sync.test.ts test/release-workflow.test.ts test/workflow.test.ts,project,180,codex-agent,"2026-11-30T23:41:11.683Z",local_mutation,fix/sync-changelog-heading-stable
+docs[1]{path,scope}:
+  docs/ci-tiers.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-11-22T12:13:39Z"
