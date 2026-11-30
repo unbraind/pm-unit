@@ -6,9 +6,9 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#40","github_author:unbraind"
 created_at: "2026-11-24T19:11:45Z"
-updated_at: "2026-11-30T19:41:33.630Z"
+updated_at: "2026-11-30T20:40:09.250Z"
 author: pm-github
-comments[39]{created_at,author,text}:
+comments[42]{created_at,author,text}:
   "2026-11-29T12:43:19.237Z",codex-agent,"Baseline aceaa39 has no public domain declaration operation. Its strict partition schema rejects a reviewed semantic mapping, and capability admission succeeds with authorization and owner snapshot explicitly false. Run 45436158753 retained a verified candidate but failed npm OIDC preflight; the public registry still lists version 2026.11.6 without dist.attestations. Implement pinned semantic mappings for comparison and subtraction, exercise real independent provider clients, and verify the caller-side release contract. Publication needs owner action."
   "2026-11-29T12:43:22.963Z",codex-agent,"Semantic declaration, provider and release planner fixtures now pass separately (5, 3 and 8 tests). The injected fixture authorizes an owner on two independently opened native SDK sessions. The installed continuation planner blob matches the caller commit byte-for-byte (a158c3da7b902cd21214ecbdb0e90729891e379d). Owner publication is tracked separately in #46."
   "2026-11-29T12:43:26.511Z",codex-agent,"Release revert proofs: in three disposable copies of the installed continuation planner, independently allowed queued protection checks, removed the ambiguous-attempt refusal, and disabled archive content/integrity binding. In every case the package caller-reconciliation test exited 1 with ERR_ASSERTION; the unchanged planner passed 1/1. These tests exercise recovery locally. Successful npm OIDC publication remains an owner action in #46."
@@ -48,6 +48,9 @@ comments[39]{created_at,author,text}:
   "2026-11-30T16:59:24.758Z",codex-agent,"November 30 later review revert proof. PRRT_kwDOVk5Fqc69milS: dropping effective-shell validation accepts syntax-only Bash in setup, runtime or probe and fails the regression. PRRT_kwDOVk5Fqc69milX: restoring CRLF normalization changes the Ubuntu publish carriage-return value and fails the decoder control. PRRT_kwDOVk5Fqc69milf: removing the receipt assertion admits a green result missing its archived candidate and artifact ID. PRRT_kwDOVk5Fqc69milm: reusing daily inputs masks a planner digest that includes reconcile-only, so the flag-sensitive proof fails. All four disposable repins passed before the fix and failed the intended assertion after it. The five isolated reverts included the prior output-record proof, and the restored release-workflow file passed. Tracker-linked exact tests passed 17/17, the bumped canonical pin passed 17/17, and typecheck, lint, duplication and identity/privacy passed. Only test/release-workflow.test.ts was executed locally."
   "2026-11-30T19:37:48.404Z",codex-agent,"November 30 follow-up review: fetched all four unresolved CodeRabbit threads. Checking the pinned runtime prerequisite, hourly reconciliation guard, receipt wiring to verify, and the separate artifact selection output. Edits and behavioral reverts stay in the existing release workflow test scope."
   "2026-11-30T19:41:30.399Z",codex-agent,"November 30 follow-up revert proof. PRRT_kwDOVk5Fqc69p2Mg: removing the runtime blob check admits a selected tree missing the executable while its preflight step remains. PRRT_kwDOVk5Fqc69p2Mn: removing the approval guard admits a condition that excludes approved hourly runs or bypasses approval on main. PRRT_kwDOVk5Fqc69p2Ms: removing either handoff assertion independently lets the probe receipt disappear from reconcile outputs or from CANDIDATE_RECEIPT at verify. PRRT_kwDOVk5Fqc69p2Mt: removing the artifact selector assertion permits a green probe with its receipt intact and artifact_id omitted. All four disposable repins passed before and failed at the intended assertion after. Five isolated reverts failed behaviorally and the restored test file passed. Pinned and bumped canonical runs each passed 20/20. Typecheck, lint, duplication and identity/privacy passed. Only test/release-workflow.test.ts ran locally."
+  "2026-11-30T20:31:46.305Z",codex-agent,"20:25Z review of aa55125 has six current threads. Main is already contained. Verify that declaration replay enforces its advertised precision, that strict transport versions cover all mapped witnesses, and that the pinned workflow admits recovery and hands off the archive by token and path without shadowing its runtime adapter. Add one behavioral revert per thread."
+  "2026-11-30T20:37:50.706Z",codex-agent,"Reproduced against aa55125 with the new regressions before changing the implementation: seven failures covered all six threads, including two mapped transport cases. PRRT_kwDOVk5Fqc69tlDI: replay checks the same reviewed sum and legacy precision as admission. A downgrade that hides a newly usable sum refuses, while ordinary version-2 and historically over-capacity declarations remain readable. PRRT_kwDOVk5Fqc69tlDP: strict version markers follow the payload shape. Mapped compare, explain and packet payloads use version 2 in JSON and TOON. Existing shapes and refusals stay version 1. PRRT_kwDOVk5Fqc69tlDX, PRRT_kwDOVk5Fqc69tlDb and PRRT_kwDOVk5Fqc69tlDe: the pinned job must admit all three actionable decisions on approved main and must independently bind the cross-run token, destination and both selectors. PRRT_kwDOVk5Fqc69tlDk: preflight, probe and verify must inherit the setup adapter path."
+  "2026-11-30T20:40:02.636Z",codex-agent,"20:25Z review behavioral revert proof, with disposable copies of the emitted modules or workflow test and the added tests retained. PRRT_kwDOVk5Fqc69tlDI: remove the partition replay check and the downgraded declaration-only owner no longer throws. PRRT_kwDOVk5Fqc69tlDP: force version 1 and mapped JSON and TOON fail the version-2 assertion; remove the strict schema refinement independently and a mislabeled payload is accepted. PRRT_kwDOVk5Fqc69tlDX: remove the release-job guard check and a workflow that omits recover is accepted. PRRT_kwDOVk5Fqc69tlDb: remove the destination check and the fixture with absent path passes despite retaining both IDs and token. PRRT_kwDOVk5Fqc69tlDe: remove the token check and an unauthenticated cross-run download passes despite retaining both IDs and path. PRRT_kwDOVk5Fqc69tlDk: remove the inheritance check and a preflight that shadows the selected adapter is accepted. All seven mutants failed behaviorally and the restored named domain and release workflow files passed. The linked targeted SDK tests passed 53/53; the release workflow passed 24/24 offline with the canonical TypeScript source. Typecheck, lint, docstrings, zero duplication, and tracker history prefix checks passed. CI will run the coverage and full release gates."
 files[12]{path,scope}:
   index.ts,project
   src/api.ts,project
@@ -61,18 +64,102 @@ files[12]{path,scope}:
   test/providers.test.ts,project
   test/release-workflow.test.ts,project
   test/revert.acceptance.ts,project
-tests[11]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
-  node --test --test-concurrency=2 test/ci-tiers.test.ts test/concurrency.test.ts test/contracts.test.ts test/conversion-boundary.test.ts test/core.test.ts test/corpus-privacy.test.ts test/corpus-review.test.ts test/cross-window.test.ts test/domain.test.ts test/edge.test.ts test/model.test.ts test/partition-process.test.ts test/partition-public.test.ts test/partitions.test.ts test/providers.test.ts test/real-data.test.ts test/release-workflow.test.ts test/revert-failure.test.ts test/tracker-metadata.test.ts test/workflow.test.ts,project,2400,codex-agent,"2026-11-29T12:44:20.770Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node test/revert.acceptance.ts --domains-only,project,1800,codex-agent,"2026-11-29T12:44:20.770Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  "npm run test:install",project,1800,codex-agent,"2026-11-29T12:44:20.770Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node --test --test-concurrency=2 test/domain.test.ts test/providers.test.ts test/release-workflow.test.ts,project,600,codex-agent,"2026-11-29T12:44:20.770Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node test/revert.acceptance.ts --partitions-only,project,1800,codex-agent,"2026-11-29T12:44:20.770Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node --test --test-concurrency=2 --test-name-pattern='newly.evaluable|exact.interval.extrema|arithmetic.refusal|caller.provenance' test/domain.test.ts test/release-workflow.test.ts,project,600,codex-agent,"2026-11-29T12:44:20.770Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  git -c merge.pm-item-toon.driver=false -c merge.pm-history.driver=false merge-tree --write-tree --quiet HEAD origin/main,project,60,codex-agent,"2026-11-29T12:46:45.748Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  "test -n \"$PM_UNIT_RELEASE_TOOLS\" && node --test --test-concurrency=1 test/release-workflow.test.ts",project,300,codex-agent,"2026-11-29T14:15:13.082Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node --test --test-concurrency=2 --test-name-pattern='partition.admission.signals|workflow.source.selection|newly.evaluable' test/domain.test.ts test/release-workflow.test.ts,project,600,codex-agent,"2026-11-29T15:24:15.217Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node --test --test-concurrency=1 --test-name-pattern='Actions.must.exercise|adapter.probe.rejects|caller.reconciliation' test/release-workflow.test.ts,project,600,codex-agent,"2026-11-29T16:55:24.298Z",local_mutation,feat/domain-declarations-and-provider-conformance
-  node --test --test-concurrency=2 test/providers.test.ts test/release-workflow.test.ts,project,600,codex-agent,"2026-11-29T19:05:16.982Z",local_mutation,feat/domain-declarations-and-provider-conformance
+tests[12]:
+  - command: node --test --test-concurrency=2 test/ci-tiers.test.ts test/concurrency.test.ts test/contracts.test.ts test/conversion-boundary.test.ts test/core.test.ts test/corpus-privacy.test.ts test/corpus-review.test.ts test/cross-window.test.ts test/domain.test.ts test/edge.test.ts test/model.test.ts test/partition-process.test.ts test/partition-public.test.ts test/partitions.test.ts test/providers.test.ts test/real-data.test.ts test/release-workflow.test.ts test/revert-failure.test.ts test/tracker-metadata.test.ts test/workflow.test.ts
+    scope: project
+    timeout_seconds: 2400
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:44:20.770Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node test/revert.acceptance.ts --domains-only
+    scope: project
+    timeout_seconds: 1800
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:44:20.770Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: "npm run test:install"
+    scope: project
+    timeout_seconds: 1800
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:44:20.770Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node --test --test-concurrency=2 test/domain.test.ts test/providers.test.ts test/release-workflow.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:44:20.770Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node test/revert.acceptance.ts --partitions-only
+    scope: project
+    timeout_seconds: 1800
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:44:20.770Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node --test --test-concurrency=2 --test-name-pattern='newly.evaluable|exact.interval.extrema|arithmetic.refusal|caller.provenance' test/domain.test.ts test/release-workflow.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:44:20.770Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: git -c merge.pm-item-toon.driver=false -c merge.pm-history.driver=false merge-tree --write-tree --quiet HEAD origin/main
+    scope: project
+    timeout_seconds: 60
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T12:46:45.748Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: "test -n \"$PM_UNIT_RELEASE_TOOLS\" && node --test --test-concurrency=1 test/release-workflow.test.ts"
+    scope: project
+    timeout_seconds: 300
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T14:15:13.082Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node --test --test-concurrency=2 --test-name-pattern='partition.admission.signals|workflow.source.selection|newly.evaluable' test/domain.test.ts test/release-workflow.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T15:24:15.217Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node --test --test-concurrency=1 --test-name-pattern='Actions.must.exercise|adapter.probe.rejects|caller.reconciliation' test/release-workflow.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T16:55:24.298Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node --test --test-concurrency=2 test/providers.test.ts test/release-workflow.test.ts
+    scope: project
+    timeout_seconds: 600
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-29T19:05:16.982Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
+  - command: node --test --test-concurrency=2 test/contracts.test.ts test/core.test.ts test/cross-window.test.ts test/domain.test.ts test/edge.test.ts test/partitions.test.ts
+    scope: project
+    provenance:
+      author: codex-agent
+      created_at: "2026-11-30T20:35:18.581Z"
+      source_kind: local_mutation
+      source_ref: feat/domain-declarations-and-provider-conformance
 docs[4]{path,scope}:
   ARCHITECTURE.md,project
   docs/release-caller-rollout.md,project

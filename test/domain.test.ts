@@ -4,7 +4,7 @@ import type { TestContext } from 'node:test';
 import { createExtensionTestHarness, decodeToon } from '@unbrained/pm-cli/sdk/testing';
 import extension, {
   compareQuantities, convertQuantity, declareDomain, declarePartition, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
-  quantityPacket, readQuantitySet, readState, recordQuantity, QuantitySetSchema, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal,
+  quantityPacket, readQuantitySet, readState, recordQuantity, QuantitySetSchema, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal, UnitResultSchema,
 } from '../dist/index.js';
 import type { Expression, Host, Quantity, SemanticCompatibility, UnitResult } from '../dist/index.js';
 import { readFileSync } from 'node:fs';
@@ -140,12 +140,29 @@ for (const unknown of [false, true]) test(`mapping CLI and SDK return identical 
   const preview = evaluateQuantityExpression((await readQuantitySet(host, id)).state, expression);
   const derived = await run('derive', { op: 'delta', revision: recovered.revision, input: JSON.stringify({ quantity_id: 'delta', expression }) });
   assert.equal(derived.ok, true);
-  assert.deepEqual((await run('explain', { quantity: 'delta' })).data, await explainQuantity(host, { id, quantity: 'delta' }));
-  assert.deepEqual((await run('packet', { quantity: 'delta' })).data, await quantityPacket(host, { id, quantity: 'delta' }));
+  const explained = await run('explain', { quantity: 'delta' });
+  const packet = await run('packet', { quantity: 'delta' });
+  assert.deepEqual(explained.data, await explainQuantity(host, { id, quantity: 'delta' }));
+  assert.deepEqual(packet.data, await quantityPacket(host, { id, quantity: 'delta' }));
   assert.deepEqual(preview.value, unknown ? null : { numerator: '60', denominator: '1' });
   const bad = await run('compare', { left: 'right', right: 'left', declaration: 'review' });
   assert.equal(bad.refusal?.code, 'invalid_input');
   await assert.rejects(compareQuantities(host, { ...query, left: 'right', right: 'left' }), hasCode(bad.refusal!.code));
+  const plain = await run('explain', { quantity: 'left' });
+  const mixed = await run('packet', {});
+  const unmapped = await run('compare', pair);
+  for (const { version, results, message } of [
+    { version: 2, results: [cli, explained, packet, mixed], message: 'Mapped witnesses require transport version 2' },
+    { version: 1, results: [review, derived, plain, unmapped, bad], message: 'Existing payloads retain transport version 1' },
+  ]) {
+    for (const result of results) {
+      const contract = { ...result } as UnitResult & { output_fit?: unknown };
+      delete contract.output_fit;
+      assert.equal(contract.schema_version, version, message);
+      assert.equal(UnitResultSchema.safeParse(contract).success, true);
+      assert.equal(UnitResultSchema.safeParse({ ...contract, schema_version: 3 - version }).success, false, 'Strict readers must reject a mislabeled transport');
+    }
+  }
 });
 
 test('an interrupted mapping commit replays once and a competing declaration requires review', async t => {
@@ -378,7 +395,9 @@ test('partition admission signals the required precision policy before committin
       ...b, semantic_kind: 'elapsed_latency', population_key: 'other', population_digest: digest('other'),
     }, a);
     if (version === 2) await addLegacyPartition(host, id);
-    assert.equal((await readQuantitySet(host, id)).state.version, version);
+    const original = (await readQuantitySet(host, id)).state;
+    assert.equal(original.version, version);
+    assert.deepEqual(readState(original), original);
     const before = await historyEvents(pmRoot, id);
     const review = await partitionRequest(host, id);
     const committed = await commit(host, review);
@@ -386,6 +405,11 @@ test('partition admission signals the required precision policy before committin
     assert.equal(state.version, 4);
     assert.equal(state.precision_policy, 'final-bounds-v1');
     assert.equal(state.derivations.length, 0);
+    const { precision_policy, ...withoutPolicy } = state;
+    assert.equal(precision_policy, 'final-bounds-v1');
+    const downgraded = { ...withoutPolicy, version: 2 };
+    assert.equal(QuantitySetSchema.safeParse(downgraded).success, true);
+    assert.throws(() => readState(downgraded), hasCode('invalid_record'), 'Declaration-only owners must retain the required precision policy');
     const replayed = await commit(host, review);
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.result_digest, committed.result_digest);

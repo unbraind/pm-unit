@@ -98,6 +98,7 @@ const exportSigner = 'printf \'PUBLISHING_WORKFLOW_REF=%s\\nPROVENANCE_SIGNER_WO
 const runtimeEntry = 'dist/continuation-runtime.js';
 const runtimeFloor = 'node "${CONTINUATION_SCRIPT%/scripts/*}/' + runtimeEntry + '"';
 const approvedMain = "inputs.release-enabled && github.ref == 'refs/heads/main'";
+const canRelease = approvedMain + ' && contains(fromJSON(\'["publish","recover","complete"]\'), needs.reconcile.outputs.action)';
 const verifyReleaseCommand = 'node "$CONTINUATION_SCRIPT" verify';
 const handoffOutputs = ['receipt', 'artifact_id', 'runId', 'action'] as const;
 const signerBinding = '${{ job.workflow_ref }}';
@@ -115,7 +116,7 @@ interface ReleaseStep {
   if?: string;
   shell?: string;
   uses?: string;
-  with?: { path?: string; repository?: string; ref?: string; 'artifact-ids'?: string; 'run-id'?: string };
+  with?: { path?: string; repository?: string; ref?: string; 'artifact-ids'?: string; 'run-id'?: string; 'github-token'?: string };
   env?: Record<string, string>;
   run?: string;
 }
@@ -130,14 +131,18 @@ interface ReusableWorkflow {
   on?: { workflow_call?: { inputs?: Record<string, { type: string; default?: WorkflowInput }> } };
   jobs?: {
     reconcile?: { if?: string; steps?: ReleaseStep[]; 'runs-on'?: string; defaults?: { run?: { shell?: string } }; outputs?: Record<string, string> };
-    release?: { needs?: string | string[]; env?: Record<string, string>; steps?: ReleaseStep[] };
+    release?: { if?: string; needs?: string | string[]; env?: Record<string, string>; steps?: ReleaseStep[] };
   };
+}
+
+/** Normalize optional Actions expression delimiters and YAML folding. */
+function workflowCondition(condition: string | undefined): string | undefined {
+  return condition?.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/u, '$1').replace(/\s+/gu, ' ');
 }
 
 /** Require the approved main condition to admit hourly reconciliation. */
 function assertReconciliationGuard(condition: string | undefined): void {
-  const expression = condition?.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/u, '$1').replace(/\s+/gu, ' ');
-  assert.equal(expression, approvedMain, 'Reconciliation must run on approved main even in hourly mode');
+  assert.equal(workflowCondition(condition), approvedMain, 'Reconciliation must run on approved main even in hourly mode');
 }
 
 /** Verify the job outputs and their consumers in the pinned release handoff. */
@@ -147,15 +152,24 @@ function assertReleaseHandoff(workflow: ReusableWorkflow): void {
     assert.equal(reconcile?.outputs?.[output], '${{ steps.probe.outputs.' + output + ' }}', 'Reconciliation must expose the probe output ' + output);
   }
   assert.ok([release?.needs].flat().includes('reconcile'), 'Release must depend on reconciliation');
+  assert.equal(workflowCondition(release?.if), canRelease, 'Release must admit publish, recover and complete on approved main');
   assert.equal(release?.env?.CANDIDATE_RECEIPT, '${{ needs.reconcile.outputs.receipt }}', 'Release must bind CANDIDATE_RECEIPT to the reconciled receipt');
   const steps = release?.steps ?? [];
   const verify = steps.findIndex(step => step.run?.trim() === verifyReleaseCommand);
   const download = steps.findIndex(step => step.uses?.startsWith('actions/download-artifact@'));
   assert.ok(verify >= 0 && !steps[verify].if && !Object.hasOwn(steps[verify].env ?? {}, 'CANDIDATE_RECEIPT'),
     'Verify must inherit the reconciled receipt');
+  assertInheritedAdapter(steps[verify]);
   assert.ok(download >= 0 && download < verify && !steps[download].if, 'Release must download the reconciled artifact before verify');
   assert.equal(steps[download].with?.['artifact-ids'], '${{ needs.reconcile.outputs.artifact_id }}', 'Release must download by the reconciled artifact ID');
   assert.equal(steps[download].with?.['run-id'], '${{ needs.reconcile.outputs.runId }}', 'Release must download from the reconciled run');
+  assert.equal(steps[download].with?.['github-token'], '${{ github.token }}', 'Release must authenticate the cross-run download with the workflow token');
+  assert.equal(steps[download].with?.path, '${{ runner.temp }}/release-artifact', 'Release must download into the verify handoff directory');
+}
+
+/** A continuation command must receive the adapter path exported by setup. */
+function assertInheritedAdapter(step: ReleaseStep): void {
+  assert.ok(!Object.hasOwn(step.env ?? {}, 'CONTINUATION_SCRIPT'), 'Continuation commands must inherit the selected adapter');
 }
 
 /** Require a shell that executes the pinned commands, applying step, job and workflow precedence. */
@@ -183,7 +197,7 @@ function workflowAdapterPath(steps: ReleaseStep[], defaultShell: string) {
   assert.ok(checkout >= 0, 'Reconciliation must check out its own tools commit');
   const probe = steps.findIndex(step => step.id === 'probe');
   assert.ok(probe >= 0 && steps[probe].run?.trim() === 'node "$CONTINUATION_SCRIPT" probe'
-    && !steps[probe].if && !['CONTINUATION_SCRIPT', 'PUBLISHING_WORKFLOW_REF'].some(key => Object.hasOwn(steps[probe].env ?? {}, key)),
+    && !steps[probe].if && !Object.hasOwn(steps[probe].env ?? {}, 'PUBLISHING_WORKFLOW_REF'),
   'Reconciliation must run the selected adapter');
   const setups = steps.slice(0, probe).flatMap((step, index) => {
     const lines = step.run?.split(/\r?\n/u).map(line => line.trim()) ?? [];
@@ -202,6 +216,7 @@ function workflowAdapterPath(steps: ReleaseStep[], defaultShell: string) {
   assert.ok(steps.slice(index + 1, probe).every(next => next.run?.trim() === runtimeFloor && !next.if),
     'Unexpected step between the adapter setup and probe');
   for (const runStep of steps.slice(index, probe + 1)) assertWorkflowShell(runStep, defaultShell);
+  for (const runStep of steps.slice(index + 1, probe + 1)) assertInheritedAdapter(runStep);
   // Bash % selects the shortest /scripts/* suffix, including for a nested adapter.
   const runtime = probe > index + 1 ? posix.join(path.slice(0, Math.max(0, path.lastIndexOf('/scripts/'))), runtimeEntry) : undefined;
   return { path, step: steps[probe], runtime };
@@ -518,9 +533,12 @@ function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): str
     ...additionalSteps,
     { id: 'probe', shell: 'bash', run: 'node "$CONTINUATION_SCRIPT" probe' },
   ] }, release: {
-    needs: 'reconcile', env: { CANDIDATE_RECEIPT: '${{ needs.reconcile.outputs.receipt }}' },
+    if: canRelease, needs: 'reconcile', env: { CANDIDATE_RECEIPT: '${{ needs.reconcile.outputs.receipt }}' },
     steps: [
-      { uses: 'actions/download-artifact@fixture', with: { 'artifact-ids': '${{ needs.reconcile.outputs.artifact_id }}', 'run-id': '${{ needs.reconcile.outputs.runId }}' } },
+      { uses: 'actions/download-artifact@fixture', with: {
+        'artifact-ids': '${{ needs.reconcile.outputs.artifact_id }}', 'run-id': '${{ needs.reconcile.outputs.runId }}',
+        'github-token': '${{ github.token }}', path: '${{ runner.temp }}/release-artifact',
+      } },
       { run: verifyReleaseCommand },
     ],
   } } });
@@ -807,6 +825,53 @@ test('release handoff requires the pinned receipt and both artifact selectors', 
   const shadowed = parseDocument(control);
   shadowed.setIn([...release, 'steps', 1, 'env', 'CANDIDATE_RECEIPT'], '');
   assert.throws(() => selectFixtureWorkflow(shadowed.toString()), /must inherit the reconciled receipt/);
+});
+
+test('release handoff admits all actionable decisions on approved main', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const guard = ['jobs', 'release', 'if'];
+  for (const action of ['recover', 'publish', 'complete']) {
+    const changed = parseDocument(control);
+    const condition = String(changed.getIn(guard));
+    const actions = ['publish', 'recover', 'complete'].filter(candidate => candidate !== action);
+    changed.setIn(guard, condition.replace('["publish","recover","complete"]', JSON.stringify(actions)));
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /Release must admit publish, recover and complete on approved main/);
+  }
+  for (const condition of [undefined, approvedMain, 'true']) {
+    const changed = parseDocument(control);
+    if (condition === undefined) changed.deleteIn(guard);
+    else changed.setIn(guard, condition);
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /Release must admit publish, recover and complete on approved main/);
+  }
+});
+
+for (const { key, wrong, message } of [
+  { key: 'path', wrong: '${{ github.workspace }}/release-artifact', message: /must download into the verify handoff directory/ },
+  { key: 'github-token', wrong: '${{ github.actor }}', message: /must authenticate the cross-run download with the workflow token/ },
+]) test('release handoff requires the pinned artifact ' + key, t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const path = ['jobs', 'release', 'steps', 0, 'with', key];
+  for (const value of [undefined, wrong]) {
+    const changed = parseDocument(control);
+    if (value === undefined) changed.deleteIn(path);
+    else changed.setIn(path, value);
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), message);
+  }
+});
+
+test('adapter commands must inherit the path exported by workflow setup', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath, [{ run: runtimeFloor, shell: 'bash' }]);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  for (const [job, index] of [['reconcile', 2], ['reconcile', 3], ['release', 1]] as const) {
+    const changed = parseDocument(control);
+    changed.setIn(['jobs', job, 'steps', index, 'env', 'CONTINUATION_SCRIPT'], 'missing/scripts/adapter.ts');
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /must inherit the selected adapter/);
+  }
 });
 
 test('probe inherits declared reconciliation bindings from the pinned YAML job', t => {

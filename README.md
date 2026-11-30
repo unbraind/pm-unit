@@ -22,7 +22,7 @@ For an existing tracker: `pm package install npm:pm-unit`. Use `pm unit --help`,
 
 ## Commands
 
-Every command defaults to compact TOON and accepts native `--json`. JSON and TOON contain the same versioned envelope. Mutations take an explicit operation key; record, declare and derive also take the native owner revision.
+Every command defaults to compact TOON and accepts native `--json`. JSON and TOON contain the same versioned envelope. `schema_version: 2` marks a comparison, explanation or packet containing a semantic mapping witness. Other success payloads and refusals use version 1. Mutations take an explicit operation key. Record, declare and derive also take the native owner revision.
 
 | Command | Example | Effect |
 | --- | --- | --- |

@@ -208,6 +208,18 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
   }
   return normalizeQuantity(result);
 }
+/** A legacy declaration may be unusable, but it cannot depend on newer precision. */
+function validatePartitionPrecision(state: QuantitySet, declaration: DomainDeclaration): void {
+  const [left, right] = declaration.operands;
+  const legacy = { fits: true };
+  try {
+    evaluate(state, { op: 'add', left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id }, legacy);
+  } catch {
+    // Older writers admitted context-valid partitions without requiring a usable sum.
+    return;
+  }
+  insist(legacy.fits, 'invalid_record', 'Partition requires the newer owner precision policy');
+}
 /** Fail closed on corruption, unsupported versions and broken immutable replay witnesses. */
 export function readState(raw: unknown): QuantitySet {
   insist(typeof raw === 'object' && raw !== null && 'version' in raw, 'invalid_record', 'Missing unit state');
@@ -216,7 +228,10 @@ export function readState(raw: unknown): QuantitySet {
   const state = parse(QuantitySetSchema, raw, true);
   const declarations = state.declarations ?? [];
   insist(new Set(declarations.map(row => row.declaration_id)).size === declarations.length, 'invalid_record', 'Duplicate declaration identities');
-  for (const declaration of declarations) validateDeclaration(state, declaration);
+  for (const declaration of declarations) {
+    validateDeclaration(state, declaration);
+    if (state.version === 2) validatePartitionPrecision(state, declaration);
+  }
   const all = [...state.observations, ...state.derivations.map(row => row.quantity)];
   insist(new Set(all.map(row => row.quantity_id)).size === all.length && new Set(state.operations.map(row => row.operation_id)).size === state.operations.length, 'invalid_record', 'Duplicate immutable identities');
   for (const row of all) { insist(canonical(normalizeQuantity(row)) === canonical(row), 'invalid_record', 'Stored quantity is not canonical'); if (row.supersedes) insist(row.supersedes !== row.quantity_id && all.some(prior => prior.quantity_id === row.supersedes), 'invalid_record', 'Correction reference is invalid'); }
