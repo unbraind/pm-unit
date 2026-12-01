@@ -118,6 +118,8 @@ const mergedCheckoutScript = ['set -euo pipefail', 'git fetch origin main --forc
 const candidateOutputs = ['opsVersion', 'tree', 'version', 'tag', 'headSha', 'packageName', 'cliVersion'] as const;
 const handoffOutputs = ['receipt', 'artifact_id', 'runId', 'action', 'merged_sha', 'pending', 'pr_number', 'tools_sha', ...candidateOutputs] as const;
 const signerBinding = '${{ job.workflow_ref }}';
+const archivedVersionBinding = '${{ needs.reconcile.outputs.opsVersion }}';
+const verifiedSignerBinding = '${{ steps.continue.outputs.signer_workflow }}';
 const reconcileBindings = {
   GH_TOKEN: 'github.token', RELEASE_CONFIG: 'toJSON(inputs)', CALLER_WORKFLOW: 'github.workflow_ref', TRIGGER_SHA: 'github.sha',
   RELEASE_TIMEZONE: 'inputs.release-timezone', NPM_PROJECT_DIR: 'inputs.npm-project-dir',
@@ -132,6 +134,7 @@ interface ReleaseStep {
   id?: string;
   if?: string;
   'continue-on-error'?: boolean;
+  'working-directory'?: string;
   shell?: string;
   uses?: string;
   with?: { path?: string; repository?: string; ref?: string; 'node-version'?: string; 'artifact-ids'?: string; 'run-id'?: string; 'github-token'?: string };
@@ -142,6 +145,7 @@ interface ReleaseStep {
 type WorkflowInput = boolean | number | string;
 type WorkflowInputs = Record<string, WorkflowInput>;
 const inputTypeDefaults = new Map<string, WorkflowInput>([['boolean', false], ['number', 0], ['string', '']]);
+type RunDefaults = { run?: { shell?: string; 'working-directory'?: string } };
 
 interface WorkflowJob {
   if?: string;
@@ -149,13 +153,13 @@ interface WorkflowJob {
   env?: Record<string, string>;
   steps?: ReleaseStep[];
   'runs-on'?: string;
-  defaults?: { run?: { shell?: string } };
+  defaults?: RunDefaults;
   outputs?: Record<string, string>;
 }
 
 /** Reconciliation workflow fields needed to exercise its Linux execution and inputs. */
 interface ReusableWorkflow {
-  defaults?: { run?: { shell?: string } };
+  defaults?: RunDefaults;
   on?: { workflow_call?: { inputs?: Record<string, { type: string; default?: WorkflowInput }> } };
   jobs?: { reconcile?: WorkflowJob; prepare?: WorkflowJob; release?: WorkflowJob };
 }
@@ -209,19 +213,28 @@ function assertReleaseHandoff(workflow: ReusableWorkflow, probePath: string) {
   assertNodeSetup(steps, steps.findIndex(step => step.run !== undefined));
   assertWorkflowShell(steps[verify], jobShell(workflow, release));
   assertInheritedAdapter(steps[verify]);
-  assertReconciledCheckout(steps, verify, jobShell(workflow, release), release?.outputs?.commit);
+  const defaultDirectory = release?.defaults?.run?.['working-directory'] ?? workflow.defaults?.run?.['working-directory'];
+  assertReconciledCheckout(steps, verify, jobShell(workflow, release), release?.outputs?.commit, defaultDirectory);
+  assertPublisherInputs(steps, verify);
   assert.ok(download >= 0 && download < verify && !steps[download].if, 'Release must download the reconciled artifact before verify');
   assert.equal(steps[download].with?.['artifact-ids'], '${{ needs.reconcile.outputs.artifact_id }}', 'Release must download by the reconciled artifact ID');
   assert.equal(steps[download].with?.['run-id'], '${{ needs.reconcile.outputs.runId }}', 'Release must download from the reconciled run');
   assert.equal(steps[download].with?.['github-token'], '${{ github.token }}', 'Release must authenticate the cross-run download with the workflow token');
   assert.equal(steps[download].with?.path, '${{ runner.temp }}/release-artifact', 'Release must download into the verify handoff directory');
-  const runtime = assertReleaseAdapter(steps, { verify, download, probePath, shell: jobShell(workflow, release) });
+  const runtime = assertReleaseAdapter(steps, { verify, download, probePath, shell: jobShell(workflow, release), version: release?.env?.PM_OPS_VERSION });
   return { step: steps[verify], runtime };
 }
 
+/** Locate the checkout of the archived tools independently of the active workflow checkout. */
+function isArchivedToolsCheckout(step: ReleaseStep): boolean {
+  return Boolean(step.uses?.startsWith('actions/checkout@') && !step.if && !step['continue-on-error']
+    && step.with?.repository === 'unbraind/pm-ops' && step.with.ref === '${{ needs.reconcile.outputs.tools_sha }}'
+    && step.with.path === '.pm-ops-recorded-tools');
+}
+
 /** Follow the release adapter export through the intervening trusted preflight and download steps. */
-function assertReleaseAdapter(steps: ReleaseStep[], { verify, download, probePath, shell }: {
-  verify: number; download: number; probePath: string; shell: string | undefined;
+function assertReleaseAdapter(steps: ReleaseStep[], { verify, download, probePath, shell, version }: {
+  verify: number; download: number; probePath: string; shell: string | undefined; version: string | undefined;
 }): string | undefined {
   const { path, index } = workflowAdapterSetup(steps, download, shell, 'Release verification');
   assert.equal(path, probePath, 'Release verification must use the same pinned adapter as reconciliation');
@@ -235,24 +248,50 @@ function assertReleaseAdapter(steps: ReleaseStep[], { verify, download, probePat
         'Unexpected command between release adapter setup and verify');
       assertWorkflowShell(step, shell);
     } else {
-      assert.ok(step === steps[download] || (step.uses?.startsWith('actions/checkout@') && !step.if
-        && step.with?.repository === 'unbraind/pm-ops' && step.with.ref === '${{ needs.reconcile.outputs.tools_sha }}'
-        && step.with.path === '.pm-ops-recorded-tools'), 'Unexpected action between release adapter setup and verify');
+      assert.ok(step === steps[download] || isArchivedToolsCheckout(step), 'Unexpected action between release adapter setup and verify');
     }
   }
+  const recorded = beforeVerify.findIndex(isArchivedToolsCheckout);
+  const located = beforeVerify.findIndex(step => step.run?.trim() === locateRecordedTools);
+  const installers = beforeVerify.flatMap((step, position) => step.run?.trim() === installRecordedTools ? [position] : []);
+  const [installed] = installers;
+  assert.ok(installers.length === 1 && recorded >= 0 && recorded < located && located < installed && index + 1 + installed < download,
+    'Archived tools checkout and export must precede installation and download');
+  const overrides = beforeVerify[installed].env ?? {};
+  assert.ok(version === archivedVersionBinding && !Object.hasOwn(overrides, 'PM_OPS_VERSION'),
+    'Installer must inherit the reconciled PM_OPS_VERSION');
+  assert.ok(!Object.hasOwn(overrides, 'RELEASE_TOOLS_ROOT'), 'Installer must inherit the exported archived tools directory');
   return beforeVerify.some(step => step.run?.trim() === runtimeFloor) ? continuationRuntimePath(path) : undefined;
 }
 
+/** Keep the release commands and checkout in the same caller worktree. */
+function workspaceRoot(path: string | undefined): boolean {
+  return path === undefined || ['', '.', './', '${{ github.workspace }}'].includes(path);
+}
+
 /** Check the merged commit and candidate tree at checkout and propagate the merge to later jobs. */
-function assertReconciledCheckout(steps: ReleaseStep[], verify: number, shell: string | undefined, commit: string | undefined): void {
+function assertReconciledCheckout(steps: ReleaseStep[], verify: number, shell: string | undefined, commit: string | undefined, defaultDirectory?: string): void {
   const index = steps.findIndex(step => step.run?.split(/\r?\n/u).some(line => line.trim() === mergedCheckoutCommand));
   assert.ok(index > verify && !steps[index].if && !steps[index]['continue-on-error'], 'Release must check out the merged commit after verifying the receipt');
+  const checkout = steps.slice(0, index).findLast(step => step.uses?.startsWith('actions/checkout@') && workspaceRoot(step.with?.path));
+  assert.ok(checkout && !checkout.if && !checkout['continue-on-error']
+    && (checkout.with?.repository === undefined || checkout.with.repository === '${{ github.repository }}')
+    && ['main', 'refs/heads/main'].includes(checkout.with?.ref ?? ''), 'Release must check out the caller main in the workspace');
+  assert.ok(workspaceRoot(steps[index]['working-directory'] ?? defaultDirectory), 'Merged checkout must work in the caller workspace');
   assertWorkflowShell(steps[index], shell);
   assert.deepEqual(steps[index].run?.split(/\r?\n/u).map(line => line.trim()).filter(Boolean), mergedCheckoutScript,
     'Checkout must enforce the reconciled tree after detaching the merge');
   assert.equal(steps[index].env?.MERGED_SHA, '${{ needs.reconcile.outputs.merged_sha }}', 'Checkout must use the reconciled merge SHA');
   assert.equal(steps[index].env?.VERIFIED_TREE, '${{ needs.reconcile.outputs.tree }}', 'Checkout must use the verified candidate tree');
   assert.equal(commit, '${{ needs.reconcile.outputs.merged_sha }}', 'Release must expose the checked-out merge SHA');
+}
+
+/** Check the two archived inputs that publication reads from verification and reconciliation. */
+function assertPublisherInputs(steps: ReleaseStep[], verify: number): void {
+  const publish = steps.findIndex(step => step.id === 'publish');
+  assert.ok(publish > verify, 'Publisher must follow the verification step');
+  assert.equal(steps[publish].env?.PROVENANCE_SIGNER_WORKFLOW, verifiedSignerBinding, 'Publisher must consume the verified signer');
+  assert.equal(steps[publish].env?.NPM_VERSION, '${{ needs.reconcile.outputs.version }}', 'Publisher must consume the reconciled package version');
 }
 
 /** A continuation command must receive the adapter path exported by setup. */
@@ -482,6 +521,11 @@ interface ProbeEvidence {
 
 type ReleaseArchive = Record<'candidate.json' | 'RELEASE_NOTES.md' | 'package.tgz', Buffer>;
 
+/** Use the executing workflow commit as the signer, independently of archived tools. */
+function publishingJobRef(commit: string): string {
+  return 'unbraind/pm-ops/' + reusablePath + '@' + commit;
+}
+
 /** Provide synthetic HTTP and gh reads before Node starts the exact adapter entry point. */
 const probePreload = `
 import assert from 'node:assert/strict';
@@ -539,7 +583,7 @@ function pinnedProbe(t: TestContext, tools: ReleaseTools, selected: ReturnType<t
     };
     const bindings = archive ? selected.verifyBindings : selected.bindings;
     const env = { PM_OPS_OFFLINE: '1', GITHUB_REPOSITORY: evidence.repository, GITHUB_OUTPUT: output, RUNNER_TEMP: directory,
-      PUBLISHING_WORKFLOW_REF: 'unbraind/pm-ops/' + reusablePath + '@' + selected.commit,
+      PUBLISHING_WORKFLOW_REF: publishingJobRef(selected.commit),
       ...Object.fromEntries(bindings.map(([name, binding]) => [name, context[binding]])),
       ...(archive ? { CANDIDATE_RECEIPT: JSON.stringify(evidence.receipt) } : {}) };
     const result = spawnSync(process.execPath, ['--permission', '--allow-fs-read=' + root, '--allow-fs-write=' + output,
@@ -657,6 +701,10 @@ function offline(t: TestContext): void {
   t.mock.method(globalThis, 'fetch', async () => assert.fail('Release tests require only local inputs'));
 }
 
+const releaseFixtureSteps = {
+  caller: 1, tools: 2, setup: 3, recorded: 4, locate: 5, install: 6, download: 7, verify: 8, merged: 9, publish: 10,
+} as const;
+
 /** Build the same checkout, environment and probe wiring used in the reusable workflow. */
 function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): string {
   const env = Object.fromEntries(Object.entries(reconcileBindings).map(([key, expression]) => [key, '${{ ' + expression + ' }}']));
@@ -678,17 +726,23 @@ function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): str
     { id: 'probe', shell: 'bash', run: 'node "$CONTINUATION_SCRIPT" probe' },
   ] }, prepare: { if: canPrepare, needs: 'reconcile' }, release: {
     'runs-on': 'ubuntu-latest',
-    if: canRelease, needs: 'reconcile', env: { ...env, CANDIDATE_RECEIPT: '${{ needs.reconcile.outputs.receipt }}' },
+    if: canRelease, needs: 'reconcile', env: { ...env, CANDIDATE_RECEIPT: '${{ needs.reconcile.outputs.receipt }}', PM_OPS_VERSION: archivedVersionBinding },
     outputs: { commit: '${{ needs.reconcile.outputs.merged_sha }}' },
     steps: [
       setupNode(),
+      { uses: 'actions/checkout@fixture', with: { ref: 'main' } },
       ...trustedTools(),
+      { uses: 'actions/checkout@fixture', with: { repository: 'unbraind/pm-ops', ref: '${{ needs.reconcile.outputs.tools_sha }}', path: '.pm-ops-recorded-tools' } },
+      { shell: 'bash', run: locateRecordedTools },
+      { shell: 'bash', run: installRecordedTools },
       { uses: 'actions/download-artifact@fixture', with: {
         'artifact-ids': '${{ needs.reconcile.outputs.artifact_id }}', 'run-id': '${{ needs.reconcile.outputs.runId }}',
         'github-token': '${{ github.token }}', path: '${{ runner.temp }}/release-artifact',
       } },
       { id: 'continue', shell: 'bash', run: verifyReleaseCommand },
       { shell: 'bash', run: mergedCheckoutScript.join('\n'), env: { MERGED_SHA: '${{ needs.reconcile.outputs.merged_sha }}', VERIFIED_TREE: '${{ needs.reconcile.outputs.tree }}' } },
+      { id: 'publish', shell: 'bash', run: 'node "$PROVENANCE_SCRIPT"',
+        env: { NPM_VERSION: '${{ needs.reconcile.outputs.version }}', PROVENANCE_SIGNER_WORKFLOW: verifiedSignerBinding } },
     ],
   } } });
 }
@@ -807,7 +861,7 @@ function assertReconciliation(planner: Planner, selected?: ReturnType<typeof sel
     notesSha256: releaseDigest(notes), packageSha256: releaseDigest(bytes),
     packageIntegrity: 'sha512-' + createHash('sha512').update(bytes).digest('base64'),
     cliVersion: manifest.devDependencies['@unbrained/pm-cli'], opsVersion: selected?.version ?? manifest.devDependencies['pm-ops'],
-    toolsSha: selected?.commit ?? 'd'.repeat(40), configDigest: releaseConfigDigest(preparationInputs), runId: 1, runAttempt: 1, npmPublish: true,
+    toolsSha: 'f'.repeat(40), configDigest: releaseConfigDigest(preparationInputs), runId: 1, runAttempt: 1, npmPublish: true,
   };
   const evidence: ContinuationEvidence = {
     repository, defaultBranch: 'main', workflow, configDigest: releaseConfigDigest(reconciliationInputs),
@@ -828,6 +882,8 @@ function assertReconciliation(planner: Planner, selected?: ReturnType<typeof sel
   const green = { ...protectedMerge, requiredChecks: ['SUCCESS'] };
   assert.throws(() => decideReleaseContinuation(candidate, { ...green, reviewDecision: 'CHANGES_REQUESTED' }), /protection proof/);
   assert.equal(decideReleaseContinuation(candidate, green), 'publish');
+  assert.notEqual(decideReleaseContinuation(candidate, { ...green, triggerSha: baseSha }), 'publish',
+    'Publish requires the trigger SHA to match the merged PR');
   assert.throws(() => decideReleaseContinuation(candidate, { ...green, attempted: true }), /ambiguous/);
   assert.throws(() => decideReleaseContinuation(candidate, { ...green, artifactAvailable: false }), /artifact/);
   assert.throws(() => decideReleaseContinuation(candidate, { ...green, run: { ...green.run, conclusion: 'failure' } }), /artifact/);
@@ -926,7 +982,14 @@ function assertVerifyDecisions(verify: VerifyAdapter, green: ProbeEvidence, arch
   const currentMain = mainRefUrl(green.repository);
   const advanced = { ...green, http: { ...green.http, [currentMain]: { object: { sha: 'e'.repeat(40) } } } };
   assertVerificationRefused(verify(advanced, archive), /Publication requires admitted current-source identity/, 'Verify must refuse when main advances after probe');
+  const staleTrigger = { ...green, head: green.receipt.candidate.baseSha };
+  assertVerificationRefused(verify(staleTrigger, archive), /Publication requires admitted current-source identity/, 'Verify must refuse an unrelated trigger SHA at current main');
   return outputs;
+}
+
+/** Match the actual verify output to the pinned publishing workflow ref. */
+function assertVerifiedSigner(outputs: Map<string, string>, commit: string): void {
+  assert.equal(outputs.get('signer_workflow'), publishingJobRef(commit), 'Verify must emit the executing workflow as the signer');
 }
 
 /** Exercise both the exact planner and the production entry point with the selected bytes. */
@@ -942,6 +1005,7 @@ function assertPinnedReconciliation(t: TestContext, source: NonNullable<ReturnTy
   const verified = assertVerifyDecisions(probe, green, prepared.archive);
   assertProbeReceipt(verified, green.receipt);
   assertProbeHandoffValues(verified, green);
+  assertVerifiedSigner(verified, selected.commit);
   assertPlannerInvocation(pinnedProbe(t, tools, selected, 'throw'), green);
   assertPlannerDecision(pinnedProbe(t, tools, selected, 'recover'), green);
 }
@@ -963,18 +1027,40 @@ test('verify assertions reject skipping archive validation or reusing the probe 
   const prepared = assertReconciliation(installedPlanner);
   const green = mergedProbeEvidence(prepared, 'SUCCESS');
   const accepted = { status: 0, stderr: '', output: 'action=publish\n' };
-  const checksOnlyMain: VerifyAdapter = evidence => evidence.http[mainRefUrl(evidence.repository)] === green.http[mainRefUrl(green.repository)]
-    ? accepted : { status: 1, stderr: 'Publication requires admitted current-source identity', output: '' };
-  const checksOnlyArchive: VerifyAdapter = (evidence, archive) => {
+  const stale = { status: 1, stderr: 'Publication requires admitted current-source identity', output: '' };
+  const currentMain = mainRefUrl(green.repository);
+  const skipsArchive: VerifyAdapter = evidence => evidence.head === green.head && evidence.http[currentMain] === green.http[currentMain]
+    ? accepted : stale;
+  const skipsMain: VerifyAdapter = (evidence, archive) => {
     try {
       installedPlanner.verifyReleaseHandoff(evidence.receipt.candidate, archive['candidate.json'].toString(), archive['RELEASE_NOTES.md'], archive['package.tgz']);
-      return accepted;
+      return evidence.head === green.head ? accepted : stale;
     } catch (error) {
       return { status: 1, stderr: String(error), output: '' };
     }
   };
-  assert.throws(() => assertVerifyDecisions(checksOnlyMain, green, prepared.archive), /must refuse changed package\.tgz/);
-  assert.throws(() => assertVerifyDecisions(checksOnlyArchive, green, prepared.archive), /must refuse when main advances after probe/);
+  assert.throws(() => assertVerifyDecisions(skipsArchive, green, prepared.archive), /must refuse changed package\.tgz/);
+  assert.throws(() => assertVerifyDecisions(skipsMain, green, prepared.archive), /must refuse when main advances after probe/);
+  const skipsTrigger: VerifyAdapter = (evidence, archive) => evidence.http[currentMain] === green.http[currentMain]
+    ? skipsMain({ ...evidence, head: green.head }, archive) : stale;
+  assert.throws(() => assertVerifyDecisions(skipsTrigger, green, prepared.archive), /must refuse an unrelated trigger SHA/);
+});
+
+test('planner assertions reject publication without the matching trigger SHA', t => {
+  offline(t);
+  const planner: Planner = { ...installedPlanner, decideReleaseContinuation: (candidate, evidence) =>
+    installedPlanner.decideReleaseContinuation(candidate, { ...evidence, triggerSha: evidence.mainSha }) };
+  assert.throws(() => assertReconciliation(planner), /Publish requires the trigger SHA/);
+});
+
+test('verified signer output refuses omission or substitution with the archived tools ref', () => {
+  const active = 'a'.repeat(40);
+  const outputs = new Map([['action', 'publish'], ['signer_workflow', publishingJobRef(active)]]);
+  assertVerifiedSigner(outputs, active);
+  outputs.delete('signer_workflow');
+  assert.throws(() => assertVerifiedSigner(outputs, active), /must emit the executing workflow as the signer/);
+  outputs.set('signer_workflow', publishingJobRef('f'.repeat(40)));
+  assert.throws(() => assertVerifiedSigner(outputs, active), /must emit the executing workflow as the signer/);
 });
 
 /** Supply immutable source objects for mutation proofs without network or a pinned tag fixture. */
@@ -1026,8 +1112,8 @@ test('release handoff requires the pinned receipt and both artifact selectors', 
   const paths = [
     { path: ['jobs', 'reconcile', 'outputs', 'receipt'], message: /must expose the probe output receipt/ },
     { path: [...release, 'env', 'CANDIDATE_RECEIPT'], message: /must bind CANDIDATE_RECEIPT/ },
-    { path: [...release, 'steps', 3, 'with', 'artifact-ids'], message: /must download by the reconciled artifact ID/ },
-    { path: [...release, 'steps', 3, 'with', 'run-id'], message: /must download from the reconciled run/ },
+    { path: [...release, 'steps', releaseFixtureSteps.download, 'with', 'artifact-ids'], message: /must download by the reconciled artifact ID/ },
+    { path: [...release, 'steps', releaseFixtureSteps.download, 'with', 'run-id'], message: /must download from the reconciled run/ },
   ];
   for (const { path, message } of paths) {
     const changed = parseDocument(control);
@@ -1035,7 +1121,7 @@ test('release handoff requires the pinned receipt and both artifact selectors', 
     assert.throws(() => selectFixtureWorkflow(changed.toString()), message);
   }
   const shadowed = parseDocument(control);
-  shadowed.setIn([...release, 'steps', 4, 'env', 'CANDIDATE_RECEIPT'], '');
+  shadowed.setIn([...release, 'steps', releaseFixtureSteps.verify, 'env', 'CANDIDATE_RECEIPT'], '');
   assert.throws(() => selectFixtureWorkflow(shadowed.toString()), /must inherit the reconciled receipt/);
 });
 
@@ -1078,7 +1164,7 @@ test('release checkout and downstream consumers use the reconciled merge SHA', t
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
   const release = ['jobs', 'release'];
   for (const { path, message } of [
-    { path: [...release, 'steps', 5, 'env', 'MERGED_SHA'], message: /Checkout must use the reconciled merge SHA/ },
+    { path: [...release, 'steps', releaseFixtureSteps.merged, 'env', 'MERGED_SHA'], message: /Checkout must use the reconciled merge SHA/ },
     { path: [...release, 'outputs', 'commit'], message: /Release must expose the checked-out merge SHA/ },
   ]) {
     const changed = parseDocument(control);
@@ -1087,11 +1173,71 @@ test('release checkout and downstream consumers use the reconciled merge SHA', t
   }
 });
 
+test('release installer receives the archived tools version and directory', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const version = ['jobs', 'release', 'env', 'PM_OPS_VERSION'];
+  const removed = parseDocument(control);
+  removed.deleteIn(version);
+  assert.throws(() => selectFixtureWorkflow(removed.toString()), /Installer must inherit the reconciled PM_OPS_VERSION/);
+  const shadowed = parseDocument(control);
+  shadowed.setIn(['jobs', 'release', 'steps', releaseFixtureSteps.install, 'env', 'PM_OPS_VERSION'], '2026.11.27');
+  assert.throws(() => selectFixtureWorkflow(shadowed.toString()), /Installer must inherit the reconciled PM_OPS_VERSION/);
+  for (const index of [releaseFixtureSteps.recorded, releaseFixtureSteps.locate, releaseFixtureSteps.install]) {
+    const incomplete = parseDocument(control);
+    incomplete.deleteIn(['jobs', 'release', 'steps', index]);
+    assert.throws(() => selectFixtureWorkflow(incomplete.toString()), /Archived tools checkout and export must precede installation and download/);
+  }
+  const duplicate = parseDocument(control);
+  const steps = duplicate.getIn(['jobs', 'release', 'steps']);
+  assert.ok(isSeq(steps));
+  steps.items.splice(releaseFixtureSteps.download, 0, duplicate.createNode({ shell: 'bash', run: installRecordedTools, env: { PM_OPS_VERSION: '2026.11.27' } }));
+  assert.throws(() => selectFixtureWorkflow(duplicate.toString()), /Archived tools checkout and export must precede installation and download/);
+  const wrongDirectory = parseDocument(control);
+  wrongDirectory.setIn(['jobs', 'release', 'steps', releaseFixtureSteps.install, 'env', 'RELEASE_TOOLS_ROOT'], '.pm-ops-release-tools');
+  assert.throws(() => selectFixtureWorkflow(wrongDirectory.toString()), /Installer must inherit the exported archived tools directory/);
+});
+
+test('merged checkout requires the caller repository in the workspace', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const checkout = ['jobs', 'release', 'steps', releaseFixtureSteps.caller];
+  const removed = parseDocument(control);
+  removed.deleteIn(checkout);
+  assert.throws(() => selectFixtureWorkflow(removed.toString()), /Release must check out the caller main in the workspace/);
+  for (const [field, value] of [['repository', 'unbraind/pm-ops'], ['path', 'nested-caller'], ['ref', 'release/fixture']]) {
+    const changed = parseDocument(control);
+    changed.setIn([...checkout, 'with', field], value);
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /Release must check out the caller main in the workspace/);
+  }
+  const moved = parseDocument(control);
+  moved.setIn(['jobs', 'release', 'steps', releaseFixtureSteps.merged, 'working-directory'], 'nested-caller');
+  assert.throws(() => selectFixtureWorkflow(moved.toString()), /Merged checkout must work in the caller workspace/);
+});
+
+test('publisher binds the explicitly verified signer output and candidate version', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const env = ['jobs', 'release', 'steps', releaseFixtureSteps.publish, 'env'];
+  const removed = parseDocument(control);
+  removed.deleteIn([...env, 'PROVENANCE_SIGNER_WORKFLOW']);
+  assert.throws(() => selectFixtureWorkflow(removed.toString()), /Publisher must consume the verified signer/);
+  const bypass = parseDocument(control);
+  bypass.setIn([...env, 'PROVENANCE_SIGNER_WORKFLOW'], signerBinding);
+  assert.throws(() => selectFixtureWorkflow(bypass.toString()), /Publisher must consume the verified signer/);
+  const version = parseDocument(control);
+  version.deleteIn([...env, 'NPM_VERSION']);
+  assert.throws(() => selectFixtureWorkflow(version.toString()), /Publisher must consume the reconciled package version/);
+});
+
 test('release checkout enforces the reconciled tree after detaching the merge', t => {
   offline(t);
   const control = workflowFixture(adapterPath);
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
-  const path = ['jobs', 'release', 'steps', 5];
+  const path = ['jobs', 'release', 'steps', releaseFixtureSteps.merged];
   for (const script of [
     mergedCheckoutScript.slice(0, -1), [...mergedCheckoutScript.slice(0, -1), '# ' + mergedTreeGuard],
     [mergedTreeGuard, ...mergedCheckoutScript.slice(0, -1)], [...mergedCheckoutScript.slice(0, -1), mergedTreeGuard + ' || true'],
@@ -1156,7 +1302,7 @@ test('release handoff depends only on reconciliation for hourly recovery', t => 
 test('release verify requires an executing shell at the effective scope', t => {
   offline(t);
   const control = workflowFixture(adapterPath);
-  const verify = ['jobs', 'release', 'steps', 4, 'shell'];
+  const verify = ['jobs', 'release', 'steps', releaseFixtureSteps.verify, 'shell'];
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
   for (const scope of [verify, ['jobs', 'release', 'defaults', 'run', 'shell'], ['defaults', 'run', 'shell']]) {
     const changed = parseDocument(control);
@@ -1165,7 +1311,7 @@ test('release verify requires an executing shell at the effective scope', t => {
     assert.throws(() => selectFixtureWorkflow(changed.toString()), /require an executing Bash shell/);
   }
   const checkout = parseDocument(control);
-  checkout.setIn(['jobs', 'release', 'steps', 5, 'shell'], 'bash -n {0}');
+  checkout.setIn(['jobs', 'release', 'steps', releaseFixtureSteps.merged, 'shell'], 'bash -n {0}');
   assert.throws(() => selectFixtureWorkflow(checkout.toString()), /require an executing Bash shell/);
   const inherited = parseDocument(control);
   inherited.deleteIn(verify);
@@ -1205,7 +1351,7 @@ for (const { key, wrong, message } of [
   offline(t);
   const control = workflowFixture(adapterPath);
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
-  const path = ['jobs', 'release', 'steps', 3, 'with', key];
+  const path = ['jobs', 'release', 'steps', releaseFixtureSteps.download, 'with', key];
   for (const value of [undefined, wrong]) {
     const changed = parseDocument(control);
     if (value === undefined) changed.deleteIn(path);
@@ -1218,7 +1364,7 @@ test('adapter commands must inherit the path exported by workflow setup', t => {
   offline(t);
   const control = workflowFixture(adapterPath, [{ run: runtimeFloor, shell: 'bash' }]);
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
-  for (const [job, index] of [['reconcile', 3], ['reconcile', 4], ['release', 4]] as const) {
+  for (const [job, index] of [['reconcile', 3], ['reconcile', 4], ['release', releaseFixtureSteps.verify]] as const) {
     const changed = parseDocument(control);
     changed.setIn(['jobs', job, 'steps', index, 'env', 'CONTINUATION_SCRIPT'], 'missing/scripts/adapter.ts');
     assert.throws(() => selectFixtureWorkflow(changed.toString()), /must inherit the selected adapter/);
@@ -1231,7 +1377,7 @@ test('release verification keeps the step ID consumed by publication', t => {
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
   for (const id of ['renamed', undefined]) {
     const changed = parseDocument(control);
-    const path = ['jobs', 'release', 'steps', 4, 'id'];
+    const path = ['jobs', 'release', 'steps', releaseFixtureSteps.verify, 'id'];
     if (id === undefined) changed.deleteIn(path);
     else changed.setIn(path, id);
     assert.throws(() => selectFixtureWorkflow(changed.toString()), /Verify must keep the continue step ID/);
@@ -1244,11 +1390,11 @@ test('release verification receives the adapter from the trusted checkout and ex
   const steps = ['jobs', 'release', 'steps'];
   assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
   const dropped = parseDocument(control);
-  const setup = [...steps, 2, 'run'];
+  const setup = [...steps, releaseFixtureSteps.setup, 'run'];
   dropped.setIn(setup, String(dropped.getIn(setup)).split('\n').filter(line => !line.includes('CONTINUATION_SCRIPT=')).join('\n'));
   assert.throws(() => selectFixtureWorkflow(dropped.toString()), /exactly one continuation adapter for release verification/);
   const moved = parseDocument(control);
-  moved.setIn([...steps, 1, 'with', 'ref'], '${{ needs.reconcile.outputs.tools_sha }}');
+  moved.setIn([...steps, releaseFixtureSteps.tools, 'with', 'ref'], '${{ needs.reconcile.outputs.tools_sha }}');
   assert.throws(() => selectFixtureWorkflow(moved.toString()), /Release verification must check out its own tools commit/);
   const changed = parseDocument(control);
   changed.setIn(setup, String(changed.getIn(setup)).replace(adapterPath, 'scripts/other.ts'));
@@ -1256,21 +1402,21 @@ test('release verification receives the adapter from the trusted checkout and ex
   const overwritten = parseDocument(control);
   const pipeline = overwritten.getIn(steps);
   assert.ok(isSeq(pipeline));
-  pipeline.items.splice(3, 0, overwritten.createNode({ run: ': > "$GITHUB_ENV"', shell: 'bash' }));
+  pipeline.items.splice(releaseFixtureSteps.setup + 1, 0, overwritten.createNode({ run: ': > "$GITHUB_ENV"', shell: 'bash' }));
   assert.throws(() => selectFixtureWorkflow(overwritten.toString()), /Unexpected command between release adapter setup and verify/);
   const earlyRuntime = parseDocument(control);
   const reordered = earlyRuntime.getIn(steps);
   assert.ok(isSeq(reordered));
-  reordered.items.splice(2, 0, earlyRuntime.createNode({ run: runtimeFloor, shell: 'bash' }));
+  reordered.items.splice(releaseFixtureSteps.setup, 0, earlyRuntime.createNode({ run: runtimeFloor, shell: 'bash' }));
   assert.throws(() => selectFixtureWorkflow(earlyRuntime.toString()), /runtime and tools commands must follow the adapter export/);
   const missingContext = parseDocument(control);
   missingContext.deleteIn(['jobs', 'release', 'env', 'TRIGGER_SHA']);
   assert.throws(() => selectFixtureWorkflow(missingContext.toString()), /Pinned release job must declare TRIGGER_SHA/);
   const shadowedContext = parseDocument(control);
-  shadowedContext.setIn([...steps, 4, 'env', 'TRIGGER_SHA'], 'f'.repeat(40));
+  shadowedContext.setIn([...steps, releaseFixtureSteps.verify, 'env', 'TRIGGER_SHA'], 'f'.repeat(40));
   assert.throws(() => selectFixtureWorkflow(shadowedContext.toString()), /Verify must inherit the pinned job binding for TRIGGER_SHA/);
   const shadowedSigner = parseDocument(control);
-  shadowedSigner.setIn([...steps, 4, 'env', 'PUBLISHING_WORKFLOW_REF'], 'fixture');
+  shadowedSigner.setIn([...steps, releaseFixtureSteps.verify, 'env', 'PUBLISHING_WORKFLOW_REF'], 'fixture');
   assert.throws(() => selectFixtureWorkflow(shadowedSigner.toString()), /must inherit the selected adapter and signer/);
 });
 
