@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Generated issue sync flips the existing changelog heading and fails its own gate ([pm-unit-github-2c5788c54ae6-36](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-36.toon))
 - Node 22 revert proof misses TAP UnitRefusal failures ([pm-unit-wasm](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-wasm.toon))
 - Read the stored budget setting only when no explicit budget is given ([pm-unit-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-budget.toon))
 - Refuse sparse arrays longer than the traversal budget before schema validation ([pm-unit-kr3e](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-kr3e.toon))
@@ -29,7 +30,7 @@
 
 ### Dependencies
 
-- Bump eslint
+- Bump eslint from 10.15.0 to 10.16.0 in the dependencies group ([#53](https://github.com/unbraind/pm-unit/pull/53))
 - Bump @types/node from 26.6.6 to 26.6.11 in the dependencies group ([#49](https://github.com/unbraind/pm-unit/pull/49))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#45](https://github.com/unbraind/pm-unit/pull/45))
 - Bump @babel/parser from 8.1.2 to 8.1.3 in the dependencies group ([#39](https://github.com/unbraind/pm-unit/pull/39))
