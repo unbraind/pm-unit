@@ -29,6 +29,7 @@
 
 ### Dependencies
 
+- Bump eslint
 - Bump @types/node from 26.6.6 to 26.6.11 in the dependencies group ([#49](https://github.com/unbraind/pm-unit/pull/49))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#45](https://github.com/unbraind/pm-unit/pull/45))
 - Bump @babel/parser from 8.1.2 to 8.1.3 in the dependencies group ([#39](https://github.com/unbraind/pm-unit/pull/39))
