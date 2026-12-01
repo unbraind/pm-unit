@@ -24,6 +24,17 @@ interface ReleaseCaller {
 const text = readFileSync(resolve('.github/workflows/release.yml'), 'utf8');
 const document = parseDocument(text, { uniqueKeys: true });
 const caller = document.toJS() as ReleaseCaller;
+const { scripts } = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
+
+/** Resolve the check through the same complete generation policy used by the sync caller. */
+function changelogArguments(name: string): string[] {
+  if (name === 'changelog:check') {
+    assert.equal(scripts[name], 'npm run changelog:full -- --check');
+    return [...changelogArguments('changelog:full'), '--check'];
+  }
+  assert.ok(Object.hasOwn(scripts, name));
+  return scripts[name].split(/\s+/u);
+}
 
 test('release YAML is valid and delegates to exactly one canonical SHA-pinned job', () => {
   assert.deepEqual(document.errors, []);
@@ -57,17 +68,14 @@ test('daily preparation and hourly reconciliation retain the canonical schedule 
 });
 
 test('generation, checking and notes explicitly allow empty release sections before shared persistence ships', () => {
-  const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
-  for (const name of ['changelog', 'changelog:full', 'changelog:check', 'release:notes'].filter(name => Object.hasOwn(manifest.scripts, name))) {
-    assert.ok(manifest.scripts[name]?.split(/\s+/u).includes('--include-empty'), name);
+  for (const name of ['changelog', 'changelog:full', 'changelog:check', 'release:notes']) {
+    assert.ok(changelogArguments(name).includes('--include-empty'), name);
   }
-  for (const name of ['changelog:full', 'changelog:check', 'release:notes']) assert.ok(Object.hasOwn(manifest.scripts, name));
 });
 
 test('package changelog entry points retain dependency updates', () => {
-  const manifest = JSON.parse(readFileSync('package.json', 'utf8')) as { scripts: Record<string, string> };
   for (const name of ['changelog', 'changelog:full', 'changelog:check', 'release:notes']) {
-    assert.ok(manifest.scripts[name]?.split(/\s+/u).includes('--dependency-updates'), name);
+    assert.ok(changelogArguments(name).includes('--dependency-updates'), name);
   }
 });
 
