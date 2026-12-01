@@ -50,10 +50,11 @@ export const DerivationWitnessSchema = DerivationSchema.omit({ quantity: true })
 export type DerivationWitness = z.infer<typeof DerivationWitnessSchema>;
 /** Immutable semantic mutation result, separate from the current owner revision. */
 export const CommittedResultSchema = z.strictObject({ kind: z.enum(['create', 'record', 'derive', 'declare']), identity: KeySchema, sequence: z.number().int().min(1).max(256), digest: DigestSchema });
+const PrecisionPolicySchema = z.literal('final-bounds-v1');
 /** Replay identity is never evicted to make room for later writes. */
-export const ReplaySchema = z.strictObject({ operation_id: KeySchema, request_digest: DigestSchema, result: CommittedResultSchema, result_digest: DigestSchema });
+export const ReplaySchema = z.strictObject({ operation_id: KeySchema, request_digest: DigestSchema, result: CommittedResultSchema, result_digest: DigestSchema, precision_policy: PrecisionPolicySchema.optional() });
 /** Versioned strict aggregate stored only in native unit_state. */
-export const QuantitySetSchema = z.strictObject({ version: z.union([z.literal(1), z.literal(2), z.literal(4)]), quantity_set_key: KeySchema, observations: z.array(QuantityInputSchema).max(128), derivations: z.array(DerivationSchema).max(128), operations: z.array(ReplaySchema).min(1).max(256), declarations: z.array(DomainDeclarationSchema).min(1).max(32).optional(), precision_policy: z.literal('final-bounds-v1').optional() }).refine(state => {
+export const QuantitySetSchema = z.strictObject({ version: z.union([z.literal(1), z.literal(2), z.literal(4)]), quantity_set_key: KeySchema, observations: z.array(QuantityInputSchema).max(128), derivations: z.array(DerivationSchema).max(128), operations: z.array(ReplaySchema).min(1).max(256), declarations: z.array(DomainDeclarationSchema).min(1).max(32).optional(), precision_policy: PrecisionPolicySchema.optional() }).refine(state => {
   const needsNewReader = state.precision_policy !== undefined || state.declarations?.some(row => row.kind === 'semantic_compatibility');
   return state.version === (needsNewReader ? 4 : state.declarations ? 2 : 1);
 });

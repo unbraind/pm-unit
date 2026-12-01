@@ -208,18 +208,6 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
   }
   return normalizeQuantity(result);
 }
-/** A legacy declaration may be unusable, but it cannot depend on newer precision. */
-function validatePartitionPrecision(state: QuantitySet, declaration: DomainDeclaration): void {
-  const [left, right] = declaration.operands;
-  const legacy = { fits: true };
-  try {
-    evaluate(state, { op: 'add', left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id }, legacy);
-  } catch {
-    // Older writers admitted context-valid partitions without requiring a usable sum.
-    return;
-  }
-  insist(legacy.fits, 'invalid_record', 'Partition requires the newer owner precision policy');
-}
 /** Fail closed on corruption, unsupported versions and broken immutable replay witnesses. */
 export function readState(raw: unknown): QuantitySet {
   insist(typeof raw === 'object' && raw !== null && 'version' in raw, 'invalid_record', 'Missing unit state');
@@ -228,10 +216,7 @@ export function readState(raw: unknown): QuantitySet {
   const state = parse(QuantitySetSchema, raw, true);
   const declarations = state.declarations ?? [];
   insist(new Set(declarations.map(row => row.declaration_id)).size === declarations.length, 'invalid_record', 'Duplicate declaration identities');
-  for (const declaration of declarations) {
-    validateDeclaration(state, declaration);
-    if (state.version === 2) validatePartitionPrecision(state, declaration);
-  }
+  for (const declaration of declarations) validateDeclaration(state, declaration);
   const all = [...state.observations, ...state.derivations.map(row => row.quantity)];
   insist(new Set(all.map(row => row.quantity_id)).size === all.length && new Set(state.operations.map(row => row.operation_id)).size === state.operations.length, 'invalid_record', 'Duplicate immutable identities');
   for (const row of all) { insist(canonical(normalizeQuantity(row)) === canonical(row), 'invalid_record', 'Stored quantity is not canonical'); if (row.supersedes) insist(row.supersedes !== row.quantity_id && all.some(prior => prior.quantity_id === row.supersedes), 'invalid_record', 'Correction reference is invalid'); }
@@ -240,6 +225,9 @@ export function readState(raw: unknown): QuantitySet {
     for (const [index, key] of [row.expression.left, row.expression.right].entries()) insist(row.operands[index].quantity_id === key && key !== row.quantity.quantity_id && row.operands[index].digest === digest(quantity(state, key)), 'invalid_record', 'Derivation input digest changed');
   }
   for (const [index, operation] of state.operations.entries()) {
+    // Historical declarations have no policy marker. Their first derivation can upgrade the owner.
+    insist(operation.precision_policy === undefined || (operation.result.kind === 'declare' && operation.precision_policy === state.precision_policy),
+      'invalid_record', 'Reviewed declaration requires the recorded owner precision policy');
     insist(operation.result.sequence === index + 1 && operation.result_digest === digest(operation.result), 'invalid_record', 'Replay result is corrupted');
     const target = operation.result.kind === 'create' ? { quantity_set_key: state.quantity_set_key } : operation.result.kind === 'declare' ? domainDeclaration(state, operation.result.identity) : quantity(state, operation.result.identity);
     insist(operation.result.digest === digest(target), 'invalid_record', 'Immutable quantity content changed outside its recorded operation');

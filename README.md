@@ -73,13 +73,12 @@ Read commands consume native `--output-budget`, and packet consumes `--output-li
 ## SDK
 
 ```ts
-import { createDirectoryHost, createQuantitySet, recordQuantity,
-  convertQuantity, readQuantitySet, quantityPacket, envelope, fitEnvelope } from 'pm-unit';
+import { createDirectoryHost, createQuantitySet, readQuantitySet,
+  quantityPacket, envelope, fitEnvelope } from 'pm-unit';
 
 const host = createDirectoryHost('.agents/pm', 'my-agent');
 await createQuantitySet(host, {id:'ledger', op:'birth', title:'Measurements', quantity_set_key:'requests'});
 const owner = await readQuantitySet(host, 'ledger');
-// await recordQuantity(host, {id:owner.id, revision:owner.revision, op:'sample-1', quantity});
 const packet = await quantityPacket(host, {id:owner.id, limit:10});
 const output = fitEnvelope(host, envelope(packet));
 ```
@@ -92,9 +91,21 @@ The exported operations are `createQuantitySet`, `recordQuantity`, `declareDomai
 
 ## Reviewed semantic compatibility
 
-Use a mapping when two sources use different semantic labels for the same measurement. For example, one collector may call wall-clock latency `elapsed_latency` and another `wall_duration`. Read both canonical quantities from the owner before reviewing their source evidence.
+Use a mapping when two sources use different semantic labels for the same measurement. For example, one collector may call wall-clock latency `elapsed_latency` and another `wall_duration`. This example uses a `ledger` owner with observations `elapsed` and `wall` and a `wall-clock-review` item whose body records the review. Use the actual reviewer and timestamp from that review.
 
 ```ts
+import { compareQuantities, createDirectoryHost, declareDomain, digest, readQuantitySet } from 'pm-unit';
+import type { SemanticCompatibility } from 'pm-unit';
+
+const host = createDirectoryHost('.agents/pm', 'my-agent');
+const owner = await readQuantitySet(host, 'ledger');
+const left = owner.state.observations.find(row => row.quantity_id === 'elapsed');
+const right = owner.state.observations.find(row => row.quantity_id === 'wall');
+if (!left || !right) throw new Error('Record both observations in ledger before reviewing');
+
+const reviewId = 'wall-clock-review';
+const review = await host.client.readItemRevision(reviewId);
+const reviewSource = { item_id: reviewId, item_hash: review.item_hash, field_pointer: '/body' };
 const declaration = {
   version: 1, kind: 'semantic_compatibility', declaration_id: 'wall-clock', direction: 'forward',
   operands: [left, right].map(q => ({ quantity_id: q.quantity_id, digest: digest(q) })),
@@ -102,9 +113,9 @@ const declaration = {
   reviewed_by: 'reviewer', reviewed_at: '2026-11-28T00:00:00Z',
   rationale: 'Both sources measure wall time for the same request cohort.', evidence: [reviewSource],
 } satisfies SemanticCompatibility;
-await declareDomain(host, { id, revision, op: 'review-clocks', declaration });
+await declareDomain(host, { id: owner.id, revision: owner.revision, op: 'review-clocks', declaration });
 const comparison = await compareQuantities(host, {
-  id, left: left.quantity_id, right: right.quantity_id, declaration_id: 'wall-clock',
+  id: owner.id, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id,
 });
 ```
 
@@ -117,22 +128,28 @@ The comparison witness includes the reviewed declaration. Unknown values keep th
 Addition requires an explicit `declaration_id` in its binary expression. A version-1 `PartitionDeclarationSchema` names exactly two ordered operand IDs and their `digest(quantity)` values, a new union `population_key` and `population_digest`, `reviewed_by`, `reviewed_at`, a nonempty `rationale`, and one to sixteen immutable `evidence` references. `kind` is `disjoint_partition`. `DeclarePartitionInputSchema` wraps it with `id`, `op` and `revision`; CLI input is `{"declaration": ...}`. Get canonical operands through `readQuantitySet` or `packet` before computing their digests. The caller reviews and declares the union identity; the runtime does not infer membership.
 
 ```ts
-import { declarePartition, deriveQuantity } from 'pm-unit';
-// declaration is the reviewed PartitionDeclarationSchema record described above.
-const reviewed = await declarePartition(host, {
-  id: owner.id, revision: owner.revision, op: 'review-1', declaration,
-});
-await deriveQuantity(host, {
-  id: owner.id, revision: reviewed.revision, op: 'sum-1', quantity_id: 'total',
-  expression: { op: 'add', left: 'features', right: 'epics', declaration_id: declaration.declaration_id },
-});
+import { declarePartition, deriveQuantity, readQuantitySet } from 'pm-unit';
+import type { Host, PartitionDeclaration } from 'pm-unit';
+
+/** Commit the reviewed partition and derive its sum on the same owner. */
+async function sumReviewedPartition(host: Host, id: string, declaration: PartitionDeclaration) {
+  const owner = await readQuantitySet(host, id);
+  const reviewed = await declarePartition(host, {
+    id: owner.id, revision: owner.revision, op: 'review-1', declaration,
+  });
+  const [left, right] = declaration.operands;
+  return deriveQuantity(host, {
+    id: owner.id, revision: reviewed.revision, op: 'sum-1', quantity_id: 'total',
+    expression: { op: 'add', left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id },
+  });
+}
 ```
 
 The members must have different population keys **and** digests, equal subject, meaning, dimension and window, and a union identity different from either member. Exact conversion, uncertainty bounds and unknowns follow the ordinary evaluator. Admission previews the authorized addition through the same evaluator before the durable write. More than sixteen merged source fragments or a final value or endpoint beyond the eighty-digit bound causes a refusal before any change to the owner. Different population names alone do not prove disjointness: the review must justify it. `reviewed_by` is submitted attribution, not authenticated approval. A partition cannot authorize another operator, another ordered operand pair, or a cross-window sum. A correction never redirects an existing pin; review a new declaration ID for corrected quantities. Explanations and packet rows include full reachable `declarations` alongside their digest pins and evidence. Complete witnesses may require `--budget 8192` or a narrower packet.
 
 The [public pm-unit tracker at revision 0578835](https://github.com/unbraind/pm-unit/tree/0578835e5d5b46aac334bb8368905deb04530b61/.agents/pm) contains seven Features and one Epic. A complete SDK read of an isolated copy supplied `test/fixtures/partition-tracker.json`, with each item ID, native revision and type. `test/partition-public.test.ts` verifies disjoint ID sets and complete union membership, anchors that snapshot in a real no-git tracker, and derives **7 + 1 = 8 items** using a reviewed partition. The population is that pinned snapshot, not today's tracker or a claim about completed work. See [the acquisition details](docs/real-data.md).
 
-The first partition with a legacy-compatible sum upgrades a version-1 owner to version 2. If the sum needs wider intermediate precision, admission upgrades a version-1 or version-2 owner to version 4 with `final-bounds-v1`. Existing version-1 quantities and derivations remain readable without rewriting. Declarations admitted before the addition preview remain readable and replayable even when their sum exceeds current admission limits; attempting that derivation still refuses without writes. Review appends never auto-rebase. Retry an interrupted request with its original revision and operation key to recover its one durable receipt. There are at most 32 declarations per owner; the existing 256-receipt and 64 KiB limits also apply. Declarations are immutable and cannot be deleted to reclaim capacity.
+The first partition with a legacy-compatible sum upgrades a version-1 owner to version 2. If a new partition needs wider intermediate precision, admission upgrades the owner to version 4 and records `final-bounds-v1` on both the owner and the declaration's replay entry. Earlier quantities and declarations remain readable without rewriting. Deriving a legacy partition's sum upgrades the owner if the new precision rules are needed. A sum beyond current admission limits still refuses without writes. Review appends never auto-rebase. Retry an interrupted request with its original revision and operation key to recover its one durable receipt. Each owner can hold 32 declarations, 256 operation receipts, and 64 KiB of state. Declarations are immutable.
 
 ## AGENTS.md snippet
 

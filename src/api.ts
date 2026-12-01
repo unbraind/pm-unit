@@ -42,9 +42,11 @@ function replay(state: QuantitySet, op: string, request: unknown) {
   if (found) insist(found.request_digest === digest(request), 'operation_conflict', 'Operation key belongs to another request', 'Use the original request or a new key for a separately reviewed operation'); return found;
 }
 /** Append replay identity before checking aggregate resource ceilings. */
-function remember(state: QuantitySet, op: string, request: unknown, kind: 'create' | 'record' | 'derive' | 'declare', identity: string, content: unknown) {
+function remember(state: QuantitySet, op: string, request: unknown, kind: 'create' | 'record' | 'derive' | 'declare', identity: string, content: unknown, precisionPolicy?: QuantitySet['precision_policy']) {
   insist(state.operations.length < 256 && state.observations.length <= 128 && state.derivations.length <= 128 && (state.declarations?.length ?? 0) <= 32, 'limit_exceeded', 'Quantity aggregate count limit reached', 'Create a successor or partition the set; receipts are never evicted');
-  const result = { kind, identity, sequence: state.operations.length + 1, digest: digest(content) }; const operation = { operation_id: op, request_digest: digest(request), result, result_digest: digest(result) };
+  const result = { kind, identity, sequence: state.operations.length + 1, digest: digest(content) };
+  const operation = { operation_id: op, request_digest: digest(request), result, result_digest: digest(result),
+    ...(precisionPolicy ? { precision_policy: precisionPolicy } : {}) };
   state.operations.push(operation); readState(state); return operation;
 }
 /** Produce a receipt after native read-back; lost receipts remain recoverable by key. */
@@ -83,7 +85,9 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
     state.declarations = [...(state.declarations ?? []), declaration];
     // Preview each authorized derivation before committing the declaration or its replay receipt.
     if (declaration.kind === 'disjoint_partition') {
-      evaluateForWrite(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
+      const legacy = { fits: true };
+      evaluateForWrite(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id }, legacy);
+      return { identity: declaration.declaration_id, content: declaration, precisionPolicy: legacy.fits ? undefined : 'final-bounds-v1' as const };
     } else {
       const [left, right] = declaration.operands;
       const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
@@ -105,8 +109,7 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
   return { identity: next.quantity_id, content: next };
 }
 /** Keep an admitted expression and its write under the same reader precision policy. */
-function evaluateForWrite(state: QuantitySet, expression: Expression): Quantity {
-  const legacy = state.version === 4 ? undefined : { fits: true };
+function evaluateForWrite(state: QuantitySet, expression: Expression, legacy = state.version === 4 ? undefined : { fits: true }): Quantity {
   const result = evaluate(state, expression, legacy);
   if (legacy?.fits === false) {
     state.version = 4;
@@ -122,7 +125,7 @@ async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSc
       const previous = replay(snapshot.state, input.op, normalized); if (previous) return await receipt(host, snapshot.id, previous, true, attempt);
       if (attempt === 1) insist(snapshot.revision === input.revision, 'revision_conflict', 'Caller revision is stale', 'Reread the owner and explicitly review the request');
       const state = structuredClone(snapshot.state); const next = appendMutation(state, input);
-      const operation = remember(state, input.op, normalized, kind, next.identity, next.content);
+      const operation = remember(state, input.op, normalized, kind, next.identity, next.content, next.precisionPolicy);
       try {
         await boundary(host, 'before_guard'); await boundary(host, 'before_update');
         const checked = await host.client.withExpectedItemRevisions([{ id: snapshot.id, itemHash: snapshot.revision }], () => host.client.update(snapshot.id, { field: [`unit_state=${canonical(state)}`], comment: [`unit:${kind} explicit acquisition or derivation; rationale retained as data`] }));

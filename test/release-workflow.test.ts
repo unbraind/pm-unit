@@ -113,6 +113,8 @@ const canRelease = approvedMain + ' && contains(fromJSON(\'["publish","recover",
 const canPrepare = approvedMain + " && !inputs.reconcile-only && needs.reconcile.outputs.pending == 'false'";
 const verifyReleaseCommand = 'node "$CONTINUATION_SCRIPT" verify';
 const mergedCheckoutCommand = 'git checkout --detach "$MERGED_SHA"';
+const mergedTreeGuard = '[[ "$(git rev-parse \'HEAD^{tree}\')" == "$VERIFIED_TREE" ]]';
+const mergedCheckoutScript = ['set -euo pipefail', 'git fetch origin main --force', mergedCheckoutCommand, mergedTreeGuard];
 const candidateOutputs = ['opsVersion', 'tree', 'version', 'tag', 'headSha', 'packageName', 'cliVersion'] as const;
 const handoffOutputs = ['receipt', 'artifact_id', 'runId', 'action', 'merged_sha', 'pending', 'pr_number', 'tools_sha', ...candidateOutputs] as const;
 const signerBinding = '${{ job.workflow_ref }}';
@@ -244,8 +246,10 @@ function assertReleaseAdapter(steps: ReleaseStep[], { verify, download, probePat
 /** Check the merged commit and candidate tree at checkout and propagate the merge to later jobs. */
 function assertReconciledCheckout(steps: ReleaseStep[], verify: number, shell: string | undefined, commit: string | undefined): void {
   const index = steps.findIndex(step => step.run?.split(/\r?\n/u).some(line => line.trim() === mergedCheckoutCommand));
-  assert.ok(index > verify && !steps[index].if, 'Release must check out the merged commit after verifying the receipt');
+  assert.ok(index > verify && !steps[index].if && !steps[index]['continue-on-error'], 'Release must check out the merged commit after verifying the receipt');
   assertWorkflowShell(steps[index], shell);
+  assert.deepEqual(steps[index].run?.split(/\r?\n/u).map(line => line.trim()).filter(Boolean), mergedCheckoutScript,
+    'Checkout must enforce the reconciled tree after detaching the merge');
   assert.equal(steps[index].env?.MERGED_SHA, '${{ needs.reconcile.outputs.merged_sha }}', 'Checkout must use the reconciled merge SHA');
   assert.equal(steps[index].env?.VERIFIED_TREE, '${{ needs.reconcile.outputs.tree }}', 'Checkout must use the verified candidate tree');
   assert.equal(commit, '${{ needs.reconcile.outputs.merged_sha }}', 'Release must expose the checked-out merge SHA');
@@ -684,7 +688,7 @@ function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): str
         'github-token': '${{ github.token }}', path: '${{ runner.temp }}/release-artifact',
       } },
       { id: 'continue', shell: 'bash', run: verifyReleaseCommand },
-      { shell: 'bash', run: mergedCheckoutCommand, env: { MERGED_SHA: '${{ needs.reconcile.outputs.merged_sha }}', VERIFIED_TREE: '${{ needs.reconcile.outputs.tree }}' } },
+      { shell: 'bash', run: mergedCheckoutScript.join('\n'), env: { MERGED_SHA: '${{ needs.reconcile.outputs.merged_sha }}', VERIFIED_TREE: '${{ needs.reconcile.outputs.tree }}' } },
     ],
   } } });
 }
@@ -1081,6 +1085,45 @@ test('release checkout and downstream consumers use the reconciled merge SHA', t
     changed.setIn(path, '${{ needs.reconcile.outputs.headSha }}');
     assert.throws(() => selectFixtureWorkflow(changed.toString()), message);
   }
+});
+
+test('release checkout enforces the reconciled tree after detaching the merge', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const path = ['jobs', 'release', 'steps', 5];
+  for (const script of [
+    mergedCheckoutScript.slice(0, -1), [...mergedCheckoutScript.slice(0, -1), '# ' + mergedTreeGuard],
+    [mergedTreeGuard, ...mergedCheckoutScript.slice(0, -1)], [...mergedCheckoutScript.slice(0, -1), mergedTreeGuard + ' || true'],
+    [...mergedCheckoutScript, 'git checkout --detach another-ref'],
+  ]) {
+    const changed = parseDocument(control);
+    changed.setIn([...path, 'run'], script.join('\n'));
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /Checkout must enforce the reconciled tree after detaching the merge/);
+  }
+  const ignored = parseDocument(control);
+  ignored.setIn([...path, 'continue-on-error'], true);
+  assert.throws(() => selectFixtureWorkflow(ignored.toString()), /Release must check out the merged commit after verifying the receipt/);
+});
+
+test('offline workflow rollout command requires the preloaded source store', () => {
+  const guide = readFileSync('docs/release-caller-rollout.md', 'utf8');
+  const command = /^PM_UNIT_RELEASE_TOOLS=.* node --test .*test\/release-workflow\.test\.ts$/mu.exec(guide)?.[0];
+  assert.ok(command, 'Rollout guide must document the offline workflow source command');
+  if (process.platform === 'win32') {
+    assert.match(command, /\$\{TOOLS_GIT_DIR:\?/u, 'Rollout command must fail when the source store is unset');
+    return;
+  }
+  const shell = 'node() { printf "%s\\n" "$PM_UNIT_RELEASE_TOOLS" "$PM_OPS_OFFLINE"; }\n' + command;
+  const env = { PATH: process.env.PATH };
+  const missing = spawnSync('sh', ['-c', shell], { env, encoding: 'utf8', timeout: 5000 });
+  assert.ifError(missing.error);
+  assert.notEqual(missing.status, 0, 'Rollout command must fail when the source store is unset');
+  assert.match(missing.stderr, /preloaded bare pm-ops repository/);
+  const configured = spawnSync('sh', ['-c', shell], { env: { ...env, TOOLS_GIT_DIR: 'preloaded-release-tools' }, encoding: 'utf8', timeout: 5000 });
+  assert.ifError(configured.error);
+  assert.equal(configured.status, 0);
+  assert.equal(configured.stdout, 'preloaded-release-tools\n1\n');
 });
 
 test('daily preparation depends on reconciliation and requires an empty candidate queue', t => {

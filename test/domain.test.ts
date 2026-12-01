@@ -3,13 +3,32 @@ import test from 'node:test';
 import type { TestContext } from 'node:test';
 import { createExtensionTestHarness, decodeToon } from '@unbrained/pm-cli/sdk/testing';
 import extension, {
-  compareQuantities, convertQuantity, declareDomain, declarePartition, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
+  canonical, compareQuantities, convertQuantity, declareDomain, declarePartition, deriveQuantity, digest, evaluateQuantityExpression, explainQuantity,
   quantityPacket, readQuantitySet, readState, recordQuantity, QuantitySetSchema, SemanticCompatibilitySchema, UnitDataSchema, UnitRefusal, UnitResultSchema,
 } from '../dist/index.js';
 import type { Expression, Host, Quantity, SemanticCompatibility, UnitResult } from '../dist/index.js';
-import { readFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import { partitionRequest } from './partition-helpers.ts';
 import { fixture, hasCode, historyEvents, request } from './helpers.ts';
+
+test('README SDK examples typecheck independently against the public package', t => {
+  const snippets = [...readFileSync('README.md', 'utf8').matchAll(/^```ts\n([\s\S]*?)^```$/gmu)];
+  assert.ok(snippets.length >= 3, 'Expected the SDK, mapping and partition examples');
+  const root = mkdtempSync(join(tmpdir(), 'pm-unit-readme-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  mkdirSync(join(root, 'node_modules'));
+  symlinkSync(resolve('.'), join(root, 'node_modules', 'pm-unit'), 'junction');
+  for (const [index, [, source]] of snippets.entries()) writeFileSync(join(root, 'example-' + (index + 1) + '.mts'), source);
+  writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: {
+    strict: true, target: 'ES2022', module: 'NodeNext', noEmit: true, skipLibCheck: true, types: [],
+  } }));
+  const checked = spawnSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', root], { encoding: 'utf8', timeout: 20000 });
+  assert.ifError(checked.error);
+  assert.equal(checked.status, 0, 'README examples must typecheck:\n' + checked.stdout + checked.stderr);
+});
 
 /** Pin two observed labels and a separate review source on a real owner. */
 async function mappingFixture(t: TestContext, right: Partial<Quantity> = {}, leftPatch: Partial<Quantity> = {}) {
@@ -377,11 +396,12 @@ function intervalReadings(power: bigint, perturbation = 0n) {
   return { left, right };
 }
 
-test('partition admission signals the required precision policy before committing a replay receipt', async t => {
+/** Same exact sums expose both legacy overflow paths. */
+function widePartitionCases() {
   const wide = 10n ** 80n;
   const { left, right } = intervalReadings(45n);
   const interval = right.uncertainty;
-  const cases = [
+  return [
     { version: 1, commit: declarePartition, a: { unit_code: 'cm', value: integer(wide - 1n) },
       b: { unit_code: 'm', value: integer(-wide / 100n) }, value: integer(-1n), bounds: undefined },
     { version: 2, commit: declareDomain, a: left,
@@ -390,10 +410,52 @@ test('partition admission signals the required precision policy before committin
           upper: { ...interval.lower, numerator: '-' + interval.lower.numerator } } },
       value: integer(0n), bounds: { lower: integer(-1n), upper: integer(1n) } },
   ] satisfies { version: number; commit: typeof declarePartition; a: Partial<Quantity>; b: Partial<Quantity>; value: Quantity['value']; bounds: Quantity['uncertainty'] }[];
-  for (const { version, commit, a, b, value, bounds } of cases) {
-    const { host, id, pmRoot } = await mappingFixture(t, {
-      ...b, semantic_kind: 'elapsed_latency', population_key: 'other', population_digest: digest('other'),
-    }, a);
+}
+
+/** Record disjoint members without writing a declaration. */
+function widePartitionFixture(t: TestContext, a: Partial<Quantity>, b: Partial<Quantity>) {
+  return mappingFixture(t, {
+    ...b, semantic_kind: 'elapsed_latency', population_key: 'other', population_digest: digest('other'),
+  }, a);
+}
+
+test('stored version-2 partitions remain readable and upgrade when a derived sum needs newer precision', async t => {
+  for (const { a, b, value, bounds } of widePartitionCases()) {
+    const { host, id, pmRoot } = await widePartitionFixture(t, a, b);
+    const review = await partitionRequest(host, id);
+    const state = (await readQuantitySet(host, id)).state;
+    state.version = 2;
+    state.declarations = [review.declaration];
+    // Store the legacy writer's declaration and unmarked replay receipt before reading it through the SDK.
+    const result = { kind: 'declare' as const, identity: review.declaration.declaration_id, sequence: state.operations.length + 1, digest: digest(review.declaration) };
+    state.operations.push({ operation_id: review.op, request_digest: digest(review), result, result_digest: digest(result) });
+    await host.client.update(id, { field: [`unit_state=${canonical(state)}`] });
+
+    const before = await historyEvents(pmRoot, id);
+    const owner = await readQuantitySet(host, id);
+    assert.deepEqual(owner.state, state);
+    assert.deepEqual((await declarePartition(host, review)).result, result);
+    const expression = { op: 'add' as const, left: 'left', right: 'right', declaration_id: review.declaration.declaration_id };
+    const preview = evaluateQuantityExpression(owner.state, expression);
+    assert.deepEqual(preview.value, value);
+    assert.deepEqual(preview.uncertainty, bounds);
+    assert.equal(await historyEvents(pmRoot, id), before);
+    const request = { id, revision: owner.revision, op: 'legacy-sum', quantity_id: 'sum', expression };
+    const written = await deriveQuantity(host, request);
+    const upgraded = (await readQuantitySet(host, id)).state;
+    assert.equal(upgraded.version, 4);
+    assert.equal(upgraded.precision_policy, 'final-bounds-v1');
+    assert.deepEqual(upgraded.operations.slice(0, -1), state.operations);
+    assert.deepEqual(upgraded.declarations, state.declarations);
+    assert.deepEqual(upgraded.derivations[0].quantity, { ...preview, quantity_id: 'sum' });
+    assert.equal((await deriveQuantity(host, request)).result_digest, written.result_digest);
+    assert.equal(await historyEvents(pmRoot, id), before + 1);
+  }
+});
+
+test('partition admission signals the required precision policy before committing a replay receipt', async t => {
+  for (const { version, commit, a, b, value, bounds } of widePartitionCases()) {
+    const { host, id, pmRoot } = await widePartitionFixture(t, a, b);
     if (version === 2) await addLegacyPartition(host, id);
     const original = (await readQuantitySet(host, id)).state;
     assert.equal(original.version, version);
@@ -405,11 +467,15 @@ test('partition admission signals the required precision policy before committin
     assert.equal(state.version, 4);
     assert.equal(state.precision_policy, 'final-bounds-v1');
     assert.equal(state.derivations.length, 0);
+    assert.equal(state.operations.at(-1)?.precision_policy, 'final-bounds-v1');
     const { precision_policy, ...withoutPolicy } = state;
     assert.equal(precision_policy, 'final-bounds-v1');
     const downgraded = { ...withoutPolicy, version: 2 };
     assert.equal(QuantitySetSchema.safeParse(downgraded).success, true);
     assert.throws(() => readState(downgraded), hasCode('invalid_record'), 'Declaration-only owners must retain the required precision policy');
+    const misplaced = structuredClone(state);
+    misplaced.operations[0].precision_policy = 'final-bounds-v1';
+    assert.throws(() => readState(misplaced), hasCode('invalid_record'));
     const replayed = await commit(host, review);
     assert.equal(replayed.replayed, true);
     assert.equal(replayed.result_digest, committed.result_digest);

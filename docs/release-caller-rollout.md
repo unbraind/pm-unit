@@ -18,10 +18,20 @@ The package owner must verify or configure the GitHub Actions trusted publisher 
 
 The suite exercises the packaged planner contract with synthetic release evidence. GitHub Actions also fetches the caller’s exact canonical pm-ops tag over public Git into a temporary repository and requires the workflow-source checks. A missing tag, a tag/SHA mismatch, or a failed source assertion fails CI. The release attestation gate verifies canonical caller provenance.
 
-Local tests can run offline with the installed dependencies. To exercise the same workflow-source checks offline, preload the caller’s canonical pm-ops tag into a local Git repository with the canonical GitHub remote. In GitHub Actions, offline mode requires that preloaded repository.
+Preload the canonical pm-ops tag while online. The tag comes from the comment beside the caller’s workflow pin.
 
 ```sh
-PM_UNIT_RELEASE_TOOLS="$tools_git_dir" PM_OPS_OFFLINE=1 node --test test/release-workflow.test.ts
+TOOLS_GIT_DIR=$(mktemp -d)
+git init --bare "$TOOLS_GIT_DIR"
+git --git-dir="$TOOLS_GIT_DIR" remote add origin https://github.com/unbraind/pm-ops.git
+tag=$(awk '/uses: unbraind\/pm-ops\/\.github\/workflows\/daily-release\.yml@/ { print $NF }' .github/workflows/release.yml)
+git --git-dir="$TOOLS_GIT_DIR" fetch --no-tags --depth=1 origin "refs/tags/${tag:?missing canonical tag}:refs/tags/$tag"
+```
+
+In the same shell, run the exact-source test offline. Set `TOOLS_GIT_DIR` to an existing preloaded bare repository to reuse it in another shell.
+
+```sh
+PM_UNIT_RELEASE_TOOLS="${TOOLS_GIT_DIR:?set this to a preloaded bare pm-ops repository}" PM_OPS_OFFLINE=1 node --test --test-concurrency=1 test/release-workflow.test.ts
 ```
 
 The check verifies the workflow SHA and Git blob IDs, exercises the selected TypeScript planner’s recovery contract, and launches the configured adapter with the `probe` argument. It checks the pinned Ubuntu job’s approval guard, environment and runtime entry point. The reconciliation and release jobs must install the caller's Node version before running the adapter. The probe, verification and checkout require an executing Bash shell.
