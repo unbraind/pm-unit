@@ -11,23 +11,66 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
-import { partitionRequest } from './partition-helpers.ts';
+import { partitionFixture, partitionRequest } from './partition-helpers.ts';
 import { fixture, hasCode, historyEvents, request } from './helpers.ts';
 
-test('README SDK examples typecheck independently against the public package', t => {
-  const snippets = [...readFileSync('README.md', 'utf8').matchAll(/^```ts\n([\s\S]*?)^```$/gmu)];
-  assert.ok(snippets.length >= 3, 'Expected the SDK, mapping and partition examples');
+/** Read equivalent TypeScript fences from LF and CRLF Markdown. */
+function readmeTypeScript(markdown: string): string[] {
+  return [...markdown.replace(/\r\n/gu, '\n').matchAll(/^```ts\n([\s\S]*?)^```$/gmu)].map(([, source]) => source);
+}
+
+/** Resolve the README imports through the built public package in a disposable directory. */
+function readmeWorkspace(t: TestContext): string {
   const root = mkdtempSync(join(tmpdir(), 'pm-unit-readme-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, 'node_modules'));
   symlinkSync(resolve('.'), join(root, 'node_modules', 'pm-unit'), 'junction');
-  for (const [index, [, source]] of snippets.entries()) writeFileSync(join(root, 'example-' + (index + 1) + '.mts'), source);
+  return root;
+}
+
+test('README example extraction preserves TypeScript fences on CRLF checkouts', () => {
+  const lf = readFileSync('README.md', 'utf8').replace(/\r\n/gu, '\n');
+  const snippets = readmeTypeScript(lf);
+  assert.ok(snippets.length >= 3, 'Expected the SDK, mapping and partition examples');
+  assert.deepEqual(readmeTypeScript(lf.replace(/\n/gu, '\r\n')), snippets, 'CRLF checkouts must retain every example');
+});
+
+test('README SDK examples typecheck independently against the public package', t => {
+  const snippets = readmeTypeScript(readFileSync('README.md', 'utf8'));
+  assert.ok(snippets.length >= 3, 'Expected the SDK, mapping and partition examples');
+  const root = readmeWorkspace(t);
+  for (const [index, source] of snippets.entries()) writeFileSync(join(root, 'example-' + (index + 1) + '.mts'), source);
   writeFileSync(join(root, 'tsconfig.json'), JSON.stringify({ compilerOptions: {
     strict: true, target: 'ES2022', module: 'NodeNext', noEmit: true, skipLibCheck: true, types: [],
   } }));
   const checked = spawnSync(process.execPath, [resolve('node_modules/typescript/bin/tsc'), '-p', root], { encoding: 'utf8', timeout: 20000 });
   assert.ifError(checked.error);
   assert.equal(checked.status, 0, 'README examples must typecheck:\n' + checked.stdout + checked.stderr);
+});
+
+test('README partition helper supports independent operation and quantity identities on one owner', async t => {
+  const { host, id, pmRoot } = await partitionFixture(t);
+  const { declaration } = await partitionRequest(host, id);
+  const source = readmeTypeScript(readFileSync('README.md', 'utf8')).find(code => code.includes('function sumReviewedPartition('));
+  assert.ok(source);
+  const script = join(readmeWorkspace(t), 'partition.mts');
+  writeFileSync(script, source + `
+import { createDirectoryHost } from 'pm-unit';
+const { pmRoot, id, declaration } = JSON.parse(process.argv[2]);
+const host = createDirectoryHost(pmRoot, 'test-agent');
+for (const suffix of ['first', 'second']) {
+  await sumReviewedPartition(host, id, { ...declaration, declaration_id: 'partition-' + suffix },
+    { review: 'review-' + suffix, sum: 'sum-' + suffix, quantity: 'total-' + suffix });
+}
+`);
+  const executed = spawnSync(process.execPath, [script, JSON.stringify({ pmRoot, id, declaration })], {
+    env: { ...process.env, PM_TELEMETRY_DISABLED: '1', PM_SENTRY_DISABLED: '1' }, encoding: 'utf8', timeout: 30000,
+  });
+  assert.ifError(executed.error);
+  assert.equal(executed.status, 0, 'Both reviewed partitions must commit:\n' + executed.stderr);
+  const { state } = await readQuantitySet(host, id);
+  assert.deepEqual(state.operations.slice(-4).map(row => row.operation_id), ['review-first', 'sum-first', 'review-second', 'sum-second']);
+  assert.deepEqual(state.derivations.map(row => row.quantity.quantity_id), ['total-first', 'total-second']);
 });
 
 /** Pin two observed labels and a separate review source on a real owner. */
@@ -133,7 +176,12 @@ for (const unknown of [false, true]) test(`mapping CLI and SDK return identical 
     const result = execution.result as UnitResult;
     const json = await harness.runRendererOverride({ command, format: 'json', result });
     const toon = await harness.runRendererOverride({ command, format: 'toon', result });
-    assert.deepEqual(JSON.parse(String(json.rendered)), decodeToon(String(toon.rendered)));
+    const jsonValue = JSON.parse(String(json.rendered));
+    const toonValue = decodeToon(String(toon.rendered));
+    assert.deepEqual(jsonValue, toonValue);
+    const expected = JSON.parse(JSON.stringify(result));
+    assert.deepEqual(jsonValue, expected, 'JSON renderer must preserve the command envelope');
+    assert.deepEqual(toonValue, expected, 'TOON renderer must preserve the command envelope');
     return result;
   }
   const review = await run('declare', { input: JSON.stringify({ declaration: input.declaration }), revision: input.revision, op: input.op });

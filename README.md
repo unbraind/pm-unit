@@ -132,18 +132,23 @@ import { declarePartition, deriveQuantity, readQuantitySet } from 'pm-unit';
 import type { Host, PartitionDeclaration } from 'pm-unit';
 
 /** Commit the reviewed partition and derive its sum on the same owner. */
-async function sumReviewedPartition(host: Host, id: string, declaration: PartitionDeclaration) {
+async function sumReviewedPartition(
+  host: Host, id: string, declaration: PartitionDeclaration,
+  keys: { review: string; sum: string; quantity: string },
+) {
   const owner = await readQuantitySet(host, id);
   const reviewed = await declarePartition(host, {
-    id: owner.id, revision: owner.revision, op: 'review-1', declaration,
+    id: owner.id, revision: owner.revision, op: keys.review, declaration,
   });
   const [left, right] = declaration.operands;
   return deriveQuantity(host, {
-    id: owner.id, revision: reviewed.revision, op: 'sum-1', quantity_id: 'total',
+    id: owner.id, revision: reviewed.revision, op: keys.sum, quantity_id: keys.quantity,
     expression: { op: 'add', left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id },
   });
 }
 ```
+
+Choose distinct operation keys and a new output quantity ID for each partition. For an interrupted write, retry that operation with its original request, including its revision and key.
 
 The members must have different population keys **and** digests, equal subject, meaning, dimension and window, and a union identity different from either member. Exact conversion, uncertainty bounds and unknowns follow the ordinary evaluator. Admission previews the authorized addition through the same evaluator before the durable write. More than sixteen merged source fragments or a final value or endpoint beyond the eighty-digit bound causes a refusal before any change to the owner. Different population names alone do not prove disjointness: the review must justify it. `reviewed_by` is submitted attribution, not authenticated approval. A partition cannot authorize another operator, another ordered operand pair, or a cross-window sum. A correction never redirects an existing pin; review a new declaration ID for corrected quantities. Explanations and packet rows include full reachable `declarations` alongside their digest pins and evidence. Complete witnesses may require `--budget 8192` or a narrower packet.
 
