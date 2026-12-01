@@ -138,7 +138,10 @@ interface ReleaseStep {
   'working-directory'?: string;
   shell?: string;
   uses?: string;
-  with?: { path?: string; repository?: string; ref?: string; 'node-version'?: string; 'artifact-ids'?: string; 'run-id'?: string; 'github-token'?: string };
+  with?: {
+    path?: string; repository?: string; ref?: string; 'node-version'?: string; 'artifact-ids'?: string;
+    'run-id'?: string; 'github-token'?: string; 'skip-decompress'?: boolean | string;
+  };
   env?: Record<string, string>;
   run?: string;
 }
@@ -222,12 +225,15 @@ function assertReleaseHandoff(workflow: ReusableWorkflow, probePath: string) {
   const defaultDirectory = jobDirectory(workflow, release);
   assertWorkspaceStep(steps[verify], defaultDirectory, 'Verify');
   const merged = assertReconciledCheckout(steps, verify, jobShell(workflow, release), release?.outputs?.commit, defaultDirectory);
-  assertPublisherInputs(steps, merged);
+  assertPublisherInputs(steps, merged, jobShell(workflow, release));
   assert.ok(download >= 0 && download < verify && steps[download].if === undefined, 'Release must download the reconciled artifact before verify');
   assert.equal(steps[download].with?.['artifact-ids'], '${{ needs.reconcile.outputs.artifact_id }}', 'Release must download by the reconciled artifact ID');
   assert.equal(steps[download].with?.['run-id'], '${{ needs.reconcile.outputs.runId }}', 'Release must download from the reconciled run');
   assert.equal(steps[download].with?.['github-token'], '${{ github.token }}', 'Release must authenticate the cross-run download with the workflow token');
   assert.equal(steps[download].with?.path, '${{ runner.temp }}/release-artifact', 'Release must download into the verify handoff directory');
+  const extraction = Object.entries(steps[download].with ?? {}).filter(([key]) => key.toLowerCase() === 'skip-decompress');
+  assert.ok(extraction.every(([, value]) => value === false || (typeof value === 'string' && ['false', 'False', 'FALSE'].includes(value.trim()))),
+    'Release must extract the reconciled artifact before verify');
   const runtime = assertReleaseAdapter(steps, { verify, download, probePath, shell: jobShell(workflow, release), defaultDirectory, version: release?.env?.PM_OPS_VERSION });
   return { step: steps[verify], runtime };
 }
@@ -301,10 +307,13 @@ function assertReconciledCheckout(steps: ReleaseStep[], verify: number, shell: s
   return index;
 }
 
-/** Check the two archived inputs that publication reads from verification and reconciliation. */
-function assertPublisherInputs(steps: ReleaseStep[], merged: number): void {
+/** Preserve the verified checkout and execute the handoff that supplies publication inputs. */
+function assertPublisherInputs(steps: ReleaseStep[], merged: number, shell: string | undefined): void {
   const publish = steps.findIndex(step => step.id === 'publish');
   assert.ok(publish > merged, 'Publisher must follow the verified merged checkout');
+  const preflight = steps.slice(merged + 1, publish);
+  assert.ok(preflight.every(step => step.uses === undefined), 'Release actions must precede the verified merged checkout');
+  for (const step of [...preflight, steps[publish]]) assertWorkflowShell(step, shell);
   assert.equal(workflowCondition(steps[publish].if), canPublish, 'Publisher must admit publish and recovery only when npm is enabled');
   assert.equal(steps[publish].env?.PROVENANCE_SIGNER_WORKFLOW, verifiedSignerBinding, 'Publisher must consume the verified signer');
   assert.equal(steps[publish].env?.NPM_VERSION, '${{ needs.reconcile.outputs.version }}', 'Publisher must consume the reconciled package version');
@@ -468,12 +477,18 @@ function localReleaseTools(directory: string): ReleaseTools {
   };
 }
 
-/** Acquire only the selected public release tag in GitHub Actions. */
-function preloadReleaseTools(t: TestContext): ReleaseTools {
+/** Initialize a disposable store with the canonical public Git remote. */
+function emptyReleaseToolsStore(t: TestContext): string {
   const directory = mkdtempSync(join(tmpdir(), 'unit-release-git-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   releaseGit(directory, ['init', '--bare', '--quiet', directory]);
   releaseGit(directory, ['remote', 'add', 'origin', releaseToolsRemote]);
+  return directory;
+}
+
+/** Acquire only the selected public release tag in GitHub Actions. */
+function preloadReleaseTools(t: TestContext): ReleaseTools {
+  const directory = emptyReleaseToolsStore(t);
   const local = localReleaseTools(directory);
   return { ...local, tagCommit: tag => {
     assert.match(tag, /^v\d{4}\.\d{2}\.\d{2}(?:-\d+)?$/u);
@@ -487,7 +502,7 @@ function preloadReleaseTools(t: TestContext): ReleaseTools {
 function releaseToolsForRun(t: TestContext, env = process.env, preload = preloadReleaseTools): ReleaseTools | undefined {
   if (env.PM_UNIT_RELEASE_TOOLS) return localReleaseTools(env.PM_UNIT_RELEASE_TOOLS);
   if (env.GITHUB_ACTIONS !== 'true') return undefined;
-  assert.notEqual(env.PM_OPS_OFFLINE, '1', 'Offline GitHub Actions requires preloaded workflow Git objects');
+  assert.ok(!['1', 'true'].includes(env.PM_OPS_OFFLINE ?? ''), 'Offline GitHub Actions requires preloaded workflow Git objects');
   return preload(t);
 }
 
@@ -1266,6 +1281,43 @@ test('publisher follows the merged checkout and tree check', t => {
   assert.throws(() => selectFixtureWorkflow(reordered.toString()), /Publisher must follow the verified merged checkout/);
 });
 
+test('publication retains the verified checkout through the handoff', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  for (const action of [
+    { uses: 'actions/checkout@fixture', with: { ref: 'main' } },
+    { uses: 'actions/checkout@fixture', with: { ref: 'main', path: './.' } },
+    { uses: './.github/actions/restore-worktree' },
+  ]) {
+    const changed = parseDocument(control);
+    const steps = changed.getIn(['jobs', 'release', 'steps']);
+    assert.ok(isSeq(steps));
+    steps.items.splice(releaseFixtureSteps.publish, 0, changed.createNode(action));
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /Release actions must precede the verified merged checkout/);
+  }
+});
+
+test('publication requires an executing shell at the effective scope', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const publish = ['jobs', 'release', 'steps', releaseFixtureSteps.publish];
+  for (const scope of [[...publish, 'shell'], ['jobs', 'release', 'defaults', 'run', 'shell'], ['defaults', 'run', 'shell']]) {
+    const changed = parseDocument(control);
+    changed.deleteIn([...publish, 'shell']);
+    changed.setIn(scope, 'bash -n {0}');
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /require an executing Bash shell/);
+  }
+  const preflight = parseDocument(control);
+  const steps = preflight.getIn(['jobs', 'release', 'steps']);
+  assert.ok(isSeq(steps));
+  steps.items.splice(releaseFixtureSteps.publish, 0, preflight.createNode({ shell: 'bash', run: 'printf "%s\\n" verified' }));
+  assert.equal(selectFixtureWorkflow(preflight.toString()).adapter, adapterPath);
+  preflight.setIn([...publish, 'shell'], 'bash -n {0}');
+  assert.throws(() => selectFixtureWorkflow(preflight.toString()), /require an executing Bash shell/);
+});
+
 test('publisher admits enabled publish and recovery decisions only', t => {
   offline(t);
   const control = workflowFixture(adapterPath);
@@ -1428,6 +1480,24 @@ for (const { key, wrong, message } of [
   }
 });
 
+test('release handoff extracts the reconciled archive before verify', t => {
+  offline(t);
+  const control = workflowFixture(adapterPath);
+  assert.equal(selectFixtureWorkflow(control).adapter, adapterPath);
+  const inputs = ['jobs', 'release', 'steps', releaseFixtureSteps.download, 'with'];
+  for (const value of [false, 'false', 'False', ' FALSE ']) {
+    const changed = parseDocument(control);
+    changed.setIn([...inputs, 'skip-decompress'], value);
+    assert.equal(selectFixtureWorkflow(changed.toString()).adapter, adapterPath);
+  }
+  for (const [key, value] of [['skip-decompress', true], ['skip-decompress', 'TRUE'],
+    ['SKIP-DECOMPRESS', true], ['skip-decompress', '${{ inputs.reconcile-only }}']]) {
+    const changed = parseDocument(control);
+    changed.setIn([...inputs, key], value);
+    assert.throws(() => selectFixtureWorkflow(changed.toString()), /Release must extract the reconciled artifact before verify/);
+  }
+});
+
 test('adapter commands must inherit the path exported by workflow setup', t => {
   offline(t);
   const control = workflowFixture(adapterPath, [{ run: runtimeFloor, shell: 'bash' }]);
@@ -1581,6 +1651,16 @@ export function decideReleaseContinuation(candidate: unknown, evidence: { pr: { 
   assert.equal(selectedReleaseForRun(t, { PM_OPS_OFFLINE: '1' }, () => assert.fail('Local offline must use only installed dependencies')), undefined);
   assert.throws(() => selectedReleaseForRun(t, { GITHUB_ACTIONS: 'true', PM_OPS_OFFLINE: '1' },
     () => assert.fail('Offline GitHub Actions must never fetch')), /requires preloaded workflow Git objects/);
+});
+
+test('either offline spelling prevents Actions from fetching and permits a preloaded store', t => {
+  const directory = emptyReleaseToolsStore(t);
+  const preload = () => assert.fail('Offline GitHub Actions must never fetch');
+  for (const value of ['1', 'true']) {
+    const env = { GITHUB_ACTIONS: 'true', PM_OPS_OFFLINE: value };
+    assert.throws(() => releaseToolsForRun(t, env, preload), /requires preloaded workflow Git objects/);
+    assert.ok(releaseToolsForRun(t, { ...env, PM_UNIT_RELEASE_TOOLS: directory }, preload));
+  }
 });
 
 test('distinct evaluated scheduled inputs expose a digest that includes the reconciliation flag', () => {
