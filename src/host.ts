@@ -7,8 +7,16 @@ import { insist } from './errors.ts';
 export interface Host {
   /** Already authorized native item lifecycle port; backend selection stays host-owned. */
   client: Pick<PmClient, 'get' | 'create' | 'update' | 'readItemRevision' | 'withExpectedItemRevisions' | 'listAllComplete'>;
-  /** Conformance assertion supplied by the embedding host. */
-  capabilities: { native_item_cas: boolean; create_if_absent: boolean; provider: string };
+  /** Existing clients attest to authorization and coherent reads through the native port contract. */
+  capabilities: {
+    native_item_cas: boolean;
+    create_if_absent: boolean;
+    provider: string;
+    /** Optional explicit authorization assertion. A supplied value must be true. */
+    authorized?: boolean;
+    /** Optional explicit selected-owner snapshot assertion. A supplied value must be true. */
+    owner_snapshot?: boolean;
+  };
   /** Host-pinned whole-envelope fitter. */
   fitOutputEnvelope?: typeof fitOutputEnvelope;
   /** Read-only package settings; activation and reads never migrate them. */
@@ -22,13 +30,20 @@ export interface Host {
 }
 /** Refuse unsupported providers before attempting any storage access. */
 export function capable(host: Host): void {
-  insist(host.capabilities.native_item_cas && host.capabilities.create_if_absent, 'backend_unsupported', 'Host lacks certified native CAS or create-if-absent', 'Select a conforming authorized host; backend ports are tracked upstream in pm-cli issues 1399, 1587 and 1588');
+  const guarantees = host.capabilities;
+  insist(guarantees?.native_item_cas === true && guarantees.create_if_absent === true, 'backend_unsupported', 'Provider must guarantee native guarded updates and create-if-absent');
+  insist(!('authorized' in guarantees) || guarantees.authorized === true, 'backend_unsupported', 'Provider must enforce authorization for the selected owner');
+  insist(!('owner_snapshot' in guarantees) || guarantees.owner_snapshot === true, 'backend_unsupported', 'Provider must read the complete owner and its revision in one snapshot');
+}
+/** Guarantees of the authorized native directory SDK used by the CLI and directory adapter. */
+export function directoryCapabilities(): Host['capabilities'] {
+  return { provider: 'directory', native_item_cas: true, create_if_absent: true, authorized: true, owner_snapshot: true };
 }
 /** Bind a directory tracker through the public SDK; no runtime git dependency. */
 export function createDirectoryHost(pmRoot: string, author: string): Host {
   const client = new PmClient({ cwd: pmRoot, pmRoot, author, noExtensions: false });
   const port = persistedSchemaPort(client, true);
-  return { client: port, capabilities: { native_item_cas: true, create_if_absent: true, provider: 'directory' }, fitOutputEnvelope,
+  return { client: port, capabilities: directoryCapabilities(), fitOutputEnvelope,
     /** Normalize owner identities using the backend SDK prefix policy. */
     normalizeId: async id => normalizeItemId(id, (await readSettings(pmRoot)).id_prefix),
     /** Read package-owned policy without changing native tracker settings. */

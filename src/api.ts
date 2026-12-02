@@ -2,9 +2,9 @@ import { isItemAlreadyExistsError } from '@unbrained/pm-cli/sdk';
 import { capable } from './host.ts';
 import type { Host, Snapshot } from './host.ts';
 import { insist, UnitRefusal, refusal } from './errors.ts';
-import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema } from './schema.ts';
-import type { QuantitySet, Quantity, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, PartitionDeclaration } from './schema.ts';
-import { readState, normalizeQuantity, quantity, convert, incompatibility, order, evaluate, units, expressionDeclaration, validatePartition } from './kernel.ts';
+import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
+import type { QuantitySet, Quantity, Expression, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
+import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands, semanticMappingRemedy } from './kernel.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
   /** Canonical native identity. */
@@ -42,9 +42,11 @@ function replay(state: QuantitySet, op: string, request: unknown) {
   if (found) insist(found.request_digest === digest(request), 'operation_conflict', 'Operation key belongs to another request', 'Use the original request or a new key for a separately reviewed operation'); return found;
 }
 /** Append replay identity before checking aggregate resource ceilings. */
-function remember(state: QuantitySet, op: string, request: unknown, kind: 'create' | 'record' | 'derive' | 'declare', identity: string, content: unknown) {
+function remember(state: QuantitySet, op: string, request: unknown, kind: 'create' | 'record' | 'derive' | 'declare', identity: string, content: unknown, precisionPolicy?: QuantitySet['precision_policy']) {
   insist(state.operations.length < 256 && state.observations.length <= 128 && state.derivations.length <= 128 && (state.declarations?.length ?? 0) <= 32, 'limit_exceeded', 'Quantity aggregate count limit reached', 'Create a successor or partition the set; receipts are never evicted');
-  const result = { kind, identity, sequence: state.operations.length + 1, digest: digest(content) }; const operation = { operation_id: op, request_digest: digest(request), result, result_digest: digest(result) };
+  const result = { kind, identity, sequence: state.operations.length + 1, digest: digest(content) };
+  const operation = { operation_id: op, request_digest: digest(request), result, result_digest: digest(result),
+    ...(precisionPolicy ? { precision_policy: precisionPolicy } : {}) };
   state.operations.push(operation); readState(state); return operation;
 }
 /** Produce a receipt after native read-back; lost receipts remain recoverable by key. */
@@ -73,21 +75,32 @@ export async function createQuantitySet(host: Host, raw: CreateQuantitySetInput)
   } catch (error) { throw refusal(error); }
 }
 /** Append validated immutable content before one shared native CAS and replay receipt. */
-function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclarePartitionInputSchema.parse>) {
+function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclareDomainInputSchema.parse>) {
   if ('declaration' in input) {
     const declaration = input.declaration;
     insist(!(state.declarations ?? []).some(row => row.declaration_id === declaration.declaration_id), 'operation_conflict', 'Immutable declaration identity already exists', 'Use the original replay key or a new reviewed identity');
-    validatePartition(state, declaration);
-    state.version = 2; state.declarations = [...(state.declarations ?? []), declaration];
-    // Admission previews the authorized addition through the shared evaluator, so an unusable declaration refuses before the durable write or any declaration, replay or version upgrade is consumed.
-    evaluate(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id });
+    validateDeclaration(state, declaration);
+    if (declaration.kind === 'semantic_compatibility') state.version = 4;
+    else if (state.version === 1) state.version = 2;
+    state.declarations = [...(state.declarations ?? []), declaration];
+    // Preview each authorized derivation before committing the declaration or its replay receipt.
+    if (declaration.kind === 'disjoint_partition') {
+      const legacy = { fits: true };
+      evaluateForWrite(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id }, legacy);
+      return { identity: declaration.declaration_id, content: declaration, precisionPolicy: legacy.fits ? undefined : 'final-bounds-v1' as const };
+    } else {
+      const [left, right] = declaration.operands;
+      const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
+      evaluateForWrite(state, expression);
+      if (declaration.direction === 'symmetric') evaluateForWrite(state, { ...expression, left: expression.right, right: expression.left });
+    }
     return { identity: declaration.declaration_id, content: declaration };
   }
   let next: Quantity;
   if ('quantity' in input) next = input.quantity;
   else {
     insist(input.quantity_id !== input.expression.left && input.quantity_id !== input.expression.right, 'derivation_cycle', 'Derivation cannot reference itself');
-    next = { ...evaluate(state, input.expression), quantity_id: input.quantity_id, notes: input.notes };
+    next = { ...evaluateForWrite(state, input.expression), quantity_id: input.quantity_id, notes: input.notes };
   }
   insist(![...state.observations, ...state.derivations.map(row => row.quantity)].some(row => row.quantity_id === next.quantity_id), 'operation_conflict', 'Immutable quantity identity already exists', 'Use its original replay key or append a correction with supersedes');
   if (next.supersedes) insist(state.observations.some(row => row.quantity_id === next.supersedes), 'invalid_input', 'Correction must name an existing observation');
@@ -95,15 +108,24 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
   else state.derivations.push({ quantity: next, expression: input.expression, operands: [input.expression.left, input.expression.right].map(key => ({ quantity_id: key, digest: digest(quantity(state, key)) })), declaration_digest: digest(expressionDeclaration(state, input.expression) ?? { policy: 'exact-context-v1' }), limitations: ['Declared context only; source truth and freshness are unknown.'] });
   return { identity: next.quantity_id, content: next };
 }
+/** Keep an admitted expression and its write under the same reader precision policy. */
+function evaluateForWrite(state: QuantitySet, expression: Expression, legacy = state.version === 4 ? undefined : { fits: true }): Quantity {
+  const result = evaluate(state, expression, legacy);
+  if (legacy?.fits === false) {
+    state.version = 4;
+    state.precision_policy = 'final-bounds-v1';
+  }
+  return result;
+}
 /** Shared native CAS mutation; commutative observation additions retry at most three times. */
-async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclarePartitionInputSchema.parse>, kind: 'record' | 'derive' | 'declare'): Promise<UnitMutationReceipt> {
+async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclareDomainInputSchema.parse>, kind: 'record' | 'derive' | 'declare'): Promise<UnitMutationReceipt> {
   try {
     for (let attempt = 1; attempt <= 3; attempt++) {
       const snapshot = await readQuantitySet(host, input.id); await boundary(host, 'after_read'); const normalized = { ...input, id: snapshot.id };
       const previous = replay(snapshot.state, input.op, normalized); if (previous) return await receipt(host, snapshot.id, previous, true, attempt);
       if (attempt === 1) insist(snapshot.revision === input.revision, 'revision_conflict', 'Caller revision is stale', 'Reread the owner and explicitly review the request');
       const state = structuredClone(snapshot.state); const next = appendMutation(state, input);
-      const operation = remember(state, input.op, normalized, kind, next.identity, next.content);
+      const operation = remember(state, input.op, normalized, kind, next.identity, next.content, next.precisionPolicy);
       try {
         await boundary(host, 'before_guard'); await boundary(host, 'before_update');
         const checked = await host.client.withExpectedItemRevisions([{ id: snapshot.id, itemHash: snapshot.revision }], () => host.client.update(snapshot.id, { field: [`unit_state=${canonical(state)}`], comment: [`unit:${kind} explicit acquisition or derivation; rationale retained as data`] }));
@@ -123,6 +145,10 @@ export async function recordQuantity(host: Host, raw: RecordQuantityInput): Prom
 export async function deriveQuantity(host: Host, raw: DeriveQuantityInput): Promise<UnitMutationReceipt> { return mutate(host, parse(DeriveQuantityInputSchema, raw), 'derive'); }
 /** Persist a reviewed disjoint partition with native CAS and durable replay identity. */
 export async function declarePartition(host: Host, raw: DeclarePartitionInput): Promise<UnitMutationReceipt> { return mutate(host, parse(DeclarePartitionInputSchema, raw), 'declare'); }
+/** Commit a reviewed semantic mapping or partition using the same native append and replay path. */
+export async function declareDomain(host: Host, raw: DeclareDomainInput): Promise<UnitMutationReceipt> {
+  return mutate(host, parse(DeclareDomainInputSchema, raw), 'declare');
+}
 /** Read-only conversion keeps meaning, population, uncertainty and provenance intact. */
 export async function convertQuantity(host: Host, raw: ConvertQuantityInput) {
   const input = parse(ConvertQuantityInputSchema, raw); const owner = await readQuantitySet(host, input.id); const q = quantity(owner.state, input.quantity);
@@ -134,25 +160,25 @@ export async function convertQuantity(host: Host, raw: ConvertQuantityInput) {
 /** Order declared contexts, optionally across windows, retaining constants and both windows. */
 export async function compareQuantities(host: Host, raw: CompareQuantitiesInput) {
   const input = parse(CompareQuantitiesInputSchema, raw); const owner = await readQuantitySet(host, input.id); const left = quantity(owner.state, input.left); const right = quantity(owner.state, input.right); const contextMismatch = incompatibility(left, right);
-  const mismatch = input.across_windows && contextMismatch === 'window_mismatch' ? null : contextMismatch;
+  const declaration = input.declaration_id === undefined ? undefined : reviewedOperands(owner.state, input.declaration_id, input.left, input.right, 'compare');
+  const mismatch = (input.across_windows && contextMismatch === 'window_mismatch') || declaration !== undefined ? null : contextMismatch;
   const missing = [left, right].filter(q => q.value === null).map(q => q.quantity_id);
-  let ordering = mismatch !== null || missing.length > 0 ? null : order(left.value!, convert(right.value!, right.unit_code, left.unit_code));
+  let ordering = mismatch !== null || missing.length > 0 ? null : orderInUnits(left.value!, right.value!, left.unit_code, right.unit_code);
   let intervalReason: string | null = null;
   if (ordering !== null && (left.uncertainty || right.uncertainty)) {
     const l = left.uncertainty ?? { lower: left.value!, upper: left.value! }; const r = right.uncertainty ?? { lower: right.value!, upper: right.value! };
-    const low = convert(r.lower, right.unit_code, left.unit_code); const high = convert(r.upper, right.unit_code, left.unit_code);
-    if (order(l.upper, low) < 0) ordering = -1;
-    else if (order(l.lower, high) > 0) ordering = 1;
+    if (orderInUnits(l.upper, r.lower, left.unit_code, right.unit_code) < 0) ordering = -1;
+    else if (orderInUnits(l.lower, r.upper, left.unit_code, right.unit_code) > 0) ordering = 1;
     else { ordering = null; intervalReason = 'uncertainty_overlap'; }
   }
   return { owner_id: owner.id, revision: owner.revision, usable: ordering !== null, comparison: ordering === null ? 'not_comparable' as const : 'comparable' as const, ordering, reason: mismatch ?? (missing.length > 0 ? 'unknown_operand' : intervalReason), missing_ids: missing,
     left, right,
-    comparison_witness: { across_windows: input.across_windows, left_time_window: left.time_window, right_time_window: right.time_window,
+    comparison_witness: { ...(declaration ? { declaration } : {}), across_windows: input.across_windows, left_time_window: left.time_window, right_time_window: right.time_window,
       held_constant: contextMismatch === null || contextMismatch === 'window_mismatch' ? { subject_ref: left.subject_ref, population_key: left.population_key, population_digest: left.population_digest, semantic_kind: left.semantic_kind, dimension: units[left.unit_code].dimension } : null },
-    remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : ordering === null ? 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals' : 'Retain source witnesses; numerical agreement does not verify the source claim' };
+    remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : mismatch === 'semantic_mismatch' ? semanticMappingRemedy('CLI --declaration <id> or SDK declaration_id') : ordering === null ? 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals' : 'Retain source witnesses; numerical agreement does not verify the source claim' };
 }
 /** Complete transitive dependency witness; never truncates operands or denominators. */
-export function explanation(state: QuantitySet, key: string, seen = new Set<string>()): { quantity: Quantity; derivation: QuantitySet['derivations'][number] | null; dependencies: Quantity[]; derivation_witnesses: DerivationWitness[]; declarations?: PartitionDeclaration[] } {
+export function explanation(state: QuantitySet, key: string, seen = new Set<string>()): { quantity: Quantity; derivation: QuantitySet['derivations'][number] | null; dependencies: Quantity[]; derivation_witnesses: DerivationWitness[]; declarations?: DomainDeclaration[] } {
   const quantities = new Map<string, Quantity>(); const derivations = new Map<string, QuantitySet['derivations'][number]>(); const visiting = new Set(seen);
   const source = new Map(state.observations.map(value => [value.quantity_id, value])); const formulas = new Map<string, QuantitySet['derivations'][number]>();
   for (const row of state.derivations) { const value = row.quantity; source.set(value.quantity_id, value); formulas.set(value.quantity_id, row); }

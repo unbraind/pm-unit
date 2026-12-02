@@ -1,9 +1,9 @@
 import { readSettings, normalizeItemId } from '@unbrained/pm-cli/sdk';
 import { defineCommand } from '@unbrained/pm-cli/sdk/authoring';
 import type { CommandHandlerContext, ExtensionApi, FlagDefinition } from '@unbrained/pm-cli/sdk/authoring';
-import { createQuantitySet, declarePartition, recordQuantity, deriveQuantity, convertQuantity, compareQuantities, explainQuantity, quantityPacket } from './api.ts';
-import { parse, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, DeclarePartitionInputSchema } from './schema.ts';
-import { persistedSchemaPort } from './host.ts';
+import { createQuantitySet, declareDomain, recordQuantity, deriveQuantity, convertQuantity, compareQuantities, explainQuantity, quantityPacket } from './api.ts';
+import { parse, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, DeclareDomainInputSchema } from './schema.ts';
+import { directoryCapabilities, persistedSchemaPort } from './host.ts';
 import type { Host } from './host.ts';
 import { insist, refusal, UnitRefusal } from './errors.ts';
 import { envelope, fitEnvelope, refusalEnvelope, renderOutput } from './output.ts';
@@ -33,7 +33,7 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
     insist(ctx.sdk !== undefined, 'backend_unsupported', 'The host did not supply a native SDK client', 'Use pm-cli 2026.11.5 or a conforming authorized host');
     const persisted = (await ctx.sdk.client.schemaListFields()).fields.find(field => field.key === 'unit_state');
     insist(persisted === undefined || persisted.type === 'object', 'invalid_record', 'unit_state has an incompatible schema');
-    const host: Host = { client: persisted ? persistedSchemaPort(ctx.sdk.client) : ctx.sdk.client, fitOutputEnvelope: ctx.sdk.fitOutputEnvelope, capabilities: { native_item_cas: true, create_if_absent: true, provider: 'directory-host' }, normalizeId: async id => normalizeItemId(id, (await readSettings(ctx.pm_root)).id_prefix) };
+    const host: Host = { client: persisted ? persistedSchemaPort(ctx.sdk.client) : ctx.sdk.client, fitOutputEnvelope: ctx.sdk.fitOutputEnvelope, capabilities: directoryCapabilities(), normalizeId: async id => normalizeItemId(id, (await readSettings(ctx.pm_root)).id_prefix) };
     const settings = (await ctx.sdk.readSettingsSection('unit')).value;
     insist(settings === undefined || (settings !== null && typeof settings === 'object' && !Array.isArray(settings) && Object.keys(settings).every(key => key === 'output_budget')), 'invalid_record', 'Unsupported package settings');
     const policy = settings as { output_budget?: unknown } | undefined; const flags = ctx.options;
@@ -52,10 +52,10 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
       fitEnvelope(host, envelope({ owner_id: id, revision: 'f'.repeat(64), operation_id: op, replayed: false, attempts: 3, result: { kind: 'declare', identity: 'x'.repeat(96), sequence: 256, digest: 'f'.repeat(64) }, result_digest: 'f'.repeat(64), outcome: 'committed' }), budget);
       if (command === 'create') data = await createQuantitySet(host, parse(CreateQuantitySetInputSchema, { ...raw, id, op }));
       else if (command === 'record') data = await recordQuantity(host, parse(RecordQuantityInputSchema, { ...raw, id, op, revision }));
-      else if (command === 'declare') data = await declarePartition(host, parse(DeclarePartitionInputSchema, { ...raw, id, op, revision }));
+      else if (command === 'declare') data = await declareDomain(host, parse(DeclareDomainInputSchema, { ...raw, id, op, revision }));
       else data = await deriveQuantity(host, parse(DeriveQuantityInputSchema, { ...raw, id, op, revision }));
     } else if (command === 'convert') data = await convertQuantity(host, { id, quantity: scalar(flags.quantity), to: scalar(flags.to) } as Parameters<typeof convertQuantity>[1]);
-    else if (command === 'compare') data = await compareQuantities(host, { id, left: scalar(flags.left), right: scalar(flags.right), across_windows: flags.acrossWindows as boolean | undefined });
+    else if (command === 'compare') data = await compareQuantities(host, { id, left: scalar(flags.left), right: scalar(flags.right), declaration_id: flags.declaration === undefined ? undefined : scalar(flags.declaration), across_windows: flags.acrossWindows as boolean | undefined });
     else if (command === 'explain') data = await explainQuantity(host, { id, quantity: scalar(flags.quantity) });
     else { insist(command === 'packet', 'invalid_input', 'Unknown unit command'); data = await quantityPacket(host, { id, quantity: flags.quantity === undefined ? undefined : scalar(flags.quantity), limit: integer(ctx.global.outputLimit ?? flags.limit, 20), cursor: flags.cursor === undefined ? ctx.global.outputCursor : scalar(flags.cursor) }); }
     return fitEnvelope(host, envelope(data), budget);
@@ -68,10 +68,10 @@ export function register(api: ExtensionApi): void {
   const definitions = [
     ['create', [], ['id', 'input', 'op'], 'Create a caller-owned quantity set', 'pm unit create --id ledger --op birth --input -'],
     ['record', ['id'], ['input', 'op', 'revision'], 'Record an immutable exact observation', 'pm unit record ledger --op observation --revision <hash> --input -'],
-    ['declare', ['id'], ['input', 'op', 'revision'], 'Pin a reviewed disjoint partition', 'pm unit declare ledger --op partition --revision <hash> --input -'],
+    ['declare', ['id'], ['input', 'op', 'revision'], 'Pin a reviewed partition or semantic mapping', 'pm unit declare ledger --op partition --revision <hash> --input -'],
     ['derive', ['id'], ['input', 'op', 'revision'], 'Persist a bounded exact binary derivation', 'pm unit derive ledger --op derivation --revision <hash> --input -'],
     ['convert', ['id'], ['quantity', 'to'], 'Convert without losing exact context', 'pm unit convert ledger --quantity elapsed --to min'],
-    ['compare', ['id'], ['left', 'right'], 'Refuse incompatible meanings or populations', 'pm unit compare ledger --left elapsed --right summed'],
+    ['compare', ['id'], ['left', 'right', 'declaration'], 'Refuse incompatible meanings or populations', 'pm unit compare ledger --left elapsed --right summed'],
     ['explain', ['id'], ['quantity'], 'Retain complete dependency witnesses', 'pm unit explain ledger --quantity ratio'],
     ['packet', ['id'], ['quantity', 'limit', 'cursor'], 'Read a revision-bound quantity page', 'pm unit packet ledger --output-limit 10'],
   ] as const;
