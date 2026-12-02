@@ -9,21 +9,51 @@ import { refusalEnvelope, wire } from '../dist/src/output.js';
 import { persistedSchemaPort } from '../dist/src/host.js';
 import type { UnitResult } from '../dist/index.js';
 import type { CommandHandlerContext } from '@unbrained/pm-cli/sdk/authoring';
-import { fixture, request, observation, hasCode } from './helpers.ts';
+import { fixture, request, observation, hasCode, historyEvents } from './helpers.ts';
+
+import { partitionFixture, partitionRequest } from './partition-helpers.ts';
 
 test('native harness executes all commands and round-trips scoped JSON and TOON renderers', async t => {
   const { pmRoot, native } = await fixture(t); const ext = await createExtensionTestHarness(extension, { capabilities: ['commands', 'schema', 'renderers'] }); t.after(() => ext.deactivate());
-  for (const name of ['create', 'record', 'derive', 'convert', 'compare', 'explain', 'packet']) ext.assertCommandContract({ command: `unit ${name}` });
+  for (const name of ['create', 'record', 'declare', 'derive', 'convert', 'compare', 'explain', 'packet']) ext.assertCommandContract({ command: `unit ${name}` });
   ext.assertItemField({ name: 'unit_state', type: 'object' }); ext.assertItemType({ name: 'QuantitySet', folder: 'quantities' });
   /** Exercise the real extension host and assert portable envelope metadata. */
-  const run = async (command: string, args: string[] = [], options: Record<string, unknown> = {}, global: Record<string, unknown> = {}) => {
-    const value = await ext.runCommand({ command: `unit ${command}`, args, options, global, pmRoot }); if (value.cause) throw value.cause;
+  const run = async (command: string, args: string[] = [], options: Record<string, unknown> = {}, global: Record<string, unknown> = {}, root = pmRoot) => {
+    const value = await ext.runCommand({ command: `unit ${command}`, args, options, global, pmRoot: root }); if (value.cause) throw value.cause;
     assert.equal(value.handled, true); return value.result as UnitResult;
   };
-  const birth = await run('create', [], { id: 'corpus-cli', op: 'birth', input: JSON.stringify({ title: 'CLI ledger', quantity_set_key: 'cli' }) }); assert.equal(birth.ok, true);
-  const first = await run('record', ['corpus-cli'], { op: 'first', revision: birth.revision, input: JSON.stringify({ quantity: observation('first') }) }); assert.equal(first.ok, true);
+  /** Each host control must refuse valid writes before the extension can change the tracker. */
+  const assertHostRefusals = async (command: string, args: string[], options: Record<string, unknown>, root = pmRoot, afterRefusal?: () => Promise<void>) => {
+    for (const global of [{ outputInclude: 'id' }, { outputLimit: 1 }, { outputBudget: '1600' }, { outputSession: 'x' }, { outputCursor: 'bad' }, { outputRowContract: true }]) {
+      await assert.rejects(run(command, args, options, global, root), { code: 'read_output_surface_unsupported', exitCode: 2 });
+      await afterRefusal?.();
+    }
+  };
+  const create = { id: 'corpus-cli', op: 'birth', input: JSON.stringify({ title: 'CLI ledger', quantity_set_key: 'cli' }) };
+  const refusedId = 'corpus-refused';
+  await assertHostRefusals('create', [], { ...create, id: refusedId }, pmRoot, async () => {
+    await assert.rejects(native.get(refusedId), hasCode('item_not_found'));
+    await assert.rejects(historyEvents(pmRoot, refusedId), { code: 'ENOENT' });
+  });
+  const birth = await run('create', [], create); assert.equal(birth.ok, true);
+  const record = { op: 'first', revision: birth.revision, input: JSON.stringify({ quantity: observation('first') }) };
+  const beforeRecord = await historyEvents(pmRoot, 'corpus-cli');
+  await assertHostRefusals('record', ['corpus-cli'], record);
+  assert.equal(await historyEvents(pmRoot, 'corpus-cli'), beforeRecord);
+  const first = await run('record', ['corpus-cli'], record); assert.equal(first.ok, true);
   const second = await run('record', ['corpus-cli'], { op: 'second', revision: first.revision, input: JSON.stringify({ quantity: observation('second') }) }); assert.equal(second.ok, true);
-  const derived = await run('derive', ['corpus-cli'], { op: 'derive', revision: second.revision, input: JSON.stringify({ quantity_id: 'ratio', expression: { op: 'divide', left: 'first', right: 'second' } }) }); assert.equal(derived.ok, true);
+  const derivation = { op: 'derive', revision: second.revision, input: JSON.stringify({ quantity_id: 'ratio', expression: { op: 'divide', left: 'first', right: 'second' } }) };
+  const beforeDerive = await historyEvents(pmRoot, 'corpus-cli');
+  await assertHostRefusals('derive', ['corpus-cli'], derivation);
+  assert.equal(await historyEvents(pmRoot, 'corpus-cli'), beforeDerive);
+  const derived = await run('derive', ['corpus-cli'], derivation); assert.equal(derived.ok, true);
+  const partition = await partitionFixture(t);
+  const { op, revision, declaration } = await partitionRequest(partition.host, partition.id);
+  const reviewed = { op, revision, input: JSON.stringify({ declaration }) };
+  const beforeDeclare = await historyEvents(partition.pmRoot, partition.id);
+  await assertHostRefusals('declare', [partition.id], reviewed, partition.pmRoot);
+  assert.equal(await historyEvents(partition.pmRoot, partition.id), beforeDeclare);
+  assert.equal((await run('declare', [partition.id], reviewed, {}, partition.pmRoot)).ok, true);
   for (const [command, options] of [['convert', { quantity: 'first', to: 'min' }], ['compare', { left: 'first', right: 'second' }], ['explain', { quantity: 'ratio' }], ['packet', { quantity: 'first' }]] as const) assert.equal((await run(command, ['corpus-cli'], options, { outputBudget: 'unbounded' })).ok, true);
   for (const denominator of ['1.5', 'abc']) {
     const rejected = await run('record', ['corpus-cli'], { op: 'malformed-rational', revision: derived.revision, input: JSON.stringify({ quantity: observation('invalid', { value: { numerator: '1', denominator } }) }) });
@@ -40,6 +70,9 @@ test('native harness executes all commands and round-trips scoped JSON and TOON 
   await assert.rejects(run('packet', ['corpus-cli'], { quantity: [] }), { code: 'extension_flag_value_invalid', exitCode: 2 });
   await assert.rejects(run('packet', ['corpus-cli'], {}, { outputSession: 'x' }), { code: 'invalid_read_output_session', exitCode: 2 });
 
+  for (const outputBudget of [0, [], '1.5', '999999999999999999999']) {
+    await assert.rejects(run('packet', ['corpus-cli'], {}, { outputBudget }), { exitCode: 2, message: '--output-budget must be a positive integer or unbounded.' });
+  }
   // Check the package guards directly because native validation stops these requests before dispatch.
   const sdk = createExtensionCommandSdk(pmRoot, native);
   for (const [command, options, global] of [
@@ -47,8 +80,13 @@ test('native harness executes all commands and round-trips scoped JSON and TOON 
     ['convert', { quantity: 'first', to: 's' }, { outputCursor: 'bad' }],
     ['packet', { quantity: [] }, {}],
     ['packet', {}, { outputSession: 'x' }],
+    ['packet', {}, { outputBudget: 0 }],
+    ['packet', {}, { outputBudget: [] }],
+    ['packet', {}, { outputBudget: '1.5' }],
+    ['packet', {}, { outputBudget: '999999999999999999999' }],
   ] as const) {
-    const result = await runCommand(command, { command: `unit ${command}`, args: ['corpus-cli'], options, global, pm_root: pmRoot, sdk }) as UnitResult;
+    const context = { command: `unit ${command}`, args: ['corpus-cli'], options, global, pm_root: pmRoot, sdk } as unknown as CommandHandlerContext;
+    const result = await runCommand(command, context) as UnitResult;
     assert.equal(result.refusal?.code, 'invalid_input');
     assert.equal(result.exit_code, 2);
   }
@@ -64,13 +102,16 @@ test('native harness executes all commands and round-trips scoped JSON and TOON 
     ['record', { op: 'stale', revision: birth.revision, input: JSON.stringify({ quantity: observation('stale') }) }, {}, 'revision_conflict'],
     ['record', { op: 'missing', revision: '', input: '{}' }, {}, 'invalid_input'],
     ['create', { id: 'corpus-refused', op: 'bad', input: '{"id":"other"}' }, {}, 'invalid_input'],
-    ['create', { id: 'corpus-refused', op: 'tiny', input: '{"title":"tiny","quantity_set_key":"tiny"}' }, { outputBudget: '1' }, 'output_budget'],
-    ['packet', { limit: '1.5' }, {}, 'invalid_input'], ['packet', { limit: '101' }, {}, 'invalid_input'], ['packet', {}, { outputBudget: 0 }, 'invalid_input'], ['packet', {}, { outputBudget: [] }, 'invalid_input'], ['packet', {}, { outputBudget: '1.5' }, 'invalid_input'], ['packet', {}, { outputBudget: '999999999999999999999' }, 'invalid_input'],
+    ['create', { id: 'corpus-refused', op: 'tiny', input: '{"title":"tiny","quantity_set_key":"tiny"}', budget: '1' }, {}, 'output_budget'],
+    ['packet', { limit: '1.5' }, {}, 'invalid_input'], ['packet', { limit: '101' }, {}, 'invalid_input'],
     ['packet', {}, { outputInclude: 'id' }, 'invalid_input'], ['packet', {}, { outputRowContract: 'x' }, 'invalid_input'],
     ['convert', { quantity: 'first', to: 's' }, { outputLimit: 1 }, 'invalid_input'],
   ] as const) { const failure = await run(command, ['corpus-cli'], options, global); assert.equal(failure.refusal?.code, expected); assert.equal(failure.ok, false); }
-  await assert.rejects(native.get('corpus-refused'), error => error instanceof Error);
-  assert.equal((await runCommand('packet', { command: 'unit packet', args: [], options: {}, global: {}, pm_root: pmRoot } as CommandHandlerContext) as UnitResult).refusal?.code, 'backend_unsupported');
+  await assert.rejects(native.get('corpus-refused'), hasCode('item_not_found'));
+  await assert.rejects(historyEvents(pmRoot, 'corpus-refused'), { code: 'ENOENT' });
+  const missingSdk = await runCommand('packet', { command: 'unit packet', args: [], options: {}, global: {}, pm_root: pmRoot } as CommandHandlerContext) as UnitResult;
+  assert.equal(missingSdk.refusal?.code, 'backend_unsupported');
+  assert.equal(missingSdk.refusal?.remedy, 'Use a supported pm-cli release or a conforming authorized host');
 });
 
 test('bounded stdin rejects malformed UTF-8, injection and oversized JSON before writes', async () => {
