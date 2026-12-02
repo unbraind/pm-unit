@@ -23,13 +23,18 @@ test('native harness executes all commands and round-trips scoped JSON and TOON 
     assert.equal(value.handled, true); return value.result as UnitResult;
   };
   /** Each host control must refuse valid writes before the extension can change the tracker. */
-  const assertHostRefusals = async (command: string, args: string[], options: Record<string, unknown>, root = pmRoot) => {
+  const assertHostRefusals = async (command: string, args: string[], options: Record<string, unknown>, root = pmRoot, afterRefusal?: () => Promise<void>) => {
     for (const global of [{ outputInclude: 'id' }, { outputLimit: 1 }, { outputBudget: '1600' }, { outputSession: 'x' }, { outputCursor: 'bad' }, { outputRowContract: true }]) {
       await assert.rejects(run(command, args, options, global, root), { code: 'read_output_surface_unsupported', exitCode: 2 });
+      await afterRefusal?.();
     }
   };
   const create = { id: 'corpus-cli', op: 'birth', input: JSON.stringify({ title: 'CLI ledger', quantity_set_key: 'cli' }) };
-  await assertHostRefusals('create', [], { ...create, id: 'corpus-refused' });
+  const refusedId = 'corpus-refused';
+  await assertHostRefusals('create', [], { ...create, id: refusedId }, pmRoot, async () => {
+    await assert.rejects(native.get(refusedId), hasCode('item_not_found'));
+    await assert.rejects(historyEvents(pmRoot, refusedId), { code: 'ENOENT' });
+  });
   const birth = await run('create', [], create); assert.equal(birth.ok, true);
   const record = { op: 'first', revision: birth.revision, input: JSON.stringify({ quantity: observation('first') }) };
   const beforeRecord = await historyEvents(pmRoot, 'corpus-cli');
@@ -104,7 +109,9 @@ test('native harness executes all commands and round-trips scoped JSON and TOON 
   ] as const) { const failure = await run(command, ['corpus-cli'], options, global); assert.equal(failure.refusal?.code, expected); assert.equal(failure.ok, false); }
   await assert.rejects(native.get('corpus-refused'), hasCode('item_not_found'));
   await assert.rejects(historyEvents(pmRoot, 'corpus-refused'), { code: 'ENOENT' });
-  assert.equal((await runCommand('packet', { command: 'unit packet', args: [], options: {}, global: {}, pm_root: pmRoot } as CommandHandlerContext) as UnitResult).refusal?.code, 'backend_unsupported');
+  const missingSdk = await runCommand('packet', { command: 'unit packet', args: [], options: {}, global: {}, pm_root: pmRoot } as CommandHandlerContext) as UnitResult;
+  assert.equal(missingSdk.refusal?.code, 'backend_unsupported');
+  assert.equal(missingSdk.refusal?.remedy, 'Use a supported pm-cli release or a conforming authorized host');
 });
 
 test('bounded stdin rejects malformed UTF-8, injection and oversized JSON before writes', async () => {

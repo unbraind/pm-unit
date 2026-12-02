@@ -26,13 +26,21 @@ test('one captured artifact supports npm Bun npx bunx and SDK with Git absent', 
   try {
     const packed = JSON.parse(execute('npm', ['pack', '--ignore-scripts', '--json', '--pack-destination', root], process.cwd(), env)) as { filename: string; files: { path: string }[] }[];
     const archive = join(root, packed[0].filename); const sha256 = createHash('sha256').update(readFileSync(archive)).digest('hex');
+    const peerRange = JSON.parse(readFileSync('package.json', 'utf8')).peerDependencies['@unbrained/pm-cli'];
+    assert.match(peerRange, /^>=\d+\.\d+\.\d+$/u);
+    const floor = peerRange.slice(2);
+    const hostAtFloor = `@unbrained/pm-cli@${floor}`;
     const bin = join(root, 'bin'); mkdirSync(bin); const bun = tools.get('bun')!;
     for (const [name, target] of [['sh', '/bin/sh'], ['node', process.execPath], ['bun', bun], ['bunx', bun]]) symlinkSync(target, join(bin, name));
     for (const name of ['npm', 'npx']) symlinkSync(tools.get(name)!, join(bin, name));
     const journeys: { manager: string; commands: number; runtime: string }[] = [];
     for (const manager of ['npm', 'bun']) {
       const cwd = join(root, manager); mkdirSync(cwd); writeFileSync(join(cwd, 'package.json'), JSON.stringify({ name: 'unit-consumer', version: '1.0.0', private: true, type: 'module' }));
-      execute(manager, manager === 'npm' ? ['install', '--ignore-scripts', '--no-audit', '--no-fund', archive, '@unbrained/pm-cli@2026.11.5'] : ['add', '--ignore-scripts', archive, '@unbrained/pm-cli@2026.11.5'], cwd, env);
+      execute(manager, manager === 'npm' ? ['install', '--ignore-scripts', '--no-audit', '--no-fund', archive, hostAtFloor] : ['add', '--ignore-scripts', archive, hostAtFloor], cwd, env);
+      const installedUnit = join(cwd, 'node_modules/pm-unit');
+      assert.equal(JSON.parse(readFileSync(join(installedUnit, 'package.json'), 'utf8')).peerDependencies['@unbrained/pm-cli'], peerRange);
+      assert.equal(JSON.parse(readFileSync(join(installedUnit, 'manifest.json'), 'utf8')).pm_min_version, floor);
+      assert.equal(JSON.parse(readFileSync(join(cwd, 'node_modules/@unbrained/pm-cli/package.json'), 'utf8')).version, floor);
       const safe = { ...env, PM_PATH: join(cwd, '.agents/pm'), PM_AUTHOR: 'consumer', PATH: bin, GIT_CEILING_DIRECTORIES: root, HOME: join(root, 'isolated-home') }; mkdirSync(safe.HOME, { recursive: true });
       const runner = manager === 'npm' ? 'npx' : 'bunx'; const prefix = manager === 'npm' ? ['--no-install', 'pm'] : ['--bun', '--no-install', 'pm']; let commands = 0;
       /** Native consumer launcher with a PATH that cannot resolve Git. */
@@ -40,6 +48,8 @@ test('one captured artifact supports npm Bun npx bunx and SDK with Git absent', 
       run(['init', 'packed', '--defaults', '--agent-guidance', 'skip', '--no-merge-fence']); run(['package', 'install', './node_modules/pm-unit']); run(['unit', '--help']);
       assert.ok(JSON.parse(run(['contracts', '--json', '--output-budget', 'unbounded'])));
       const birthInput = JSON.stringify({ title: 'Public quantities', quantity_set_key: 'measurements' });
+      const refusedCreate = run(['unit', 'create', '--id', 'host-refused', '--op', 'birth', '--input', '-', '--output-budget', '1', '--json'], birthInput, 2);
+      assert.equal(JSON.parse(refusedCreate).code, 'read_output_surface_unsupported');
       const birth = JSON.parse(run(['unit', 'create', '--id', 'packed-ledger', '--op', 'birth', '--input', '-', '--json'], birthInput)); assert.equal(birth.ok, true);
       const firstInput = JSON.stringify({ quantity: observation('elapsed') });
       const first = JSON.parse(run(['unit', 'record', 'packed-ledger', '--op', 'elapsed', '--revision', birth.revision, '--input', '-', '--json'], firstInput)); assert.equal(first.ok, true);
@@ -57,8 +67,16 @@ test('one captured artifact supports npm Bun npx bunx and SDK with Git absent', 
       assert.equal(JSON.parse(run(['unit', 'packet', 'packed-ledger', '--output-limit', '1', '--cursor', page.continuation, '--json'])).data.returned, 1);
       assert.equal(JSON.parse(run(['unit', 'record', 'packed-ledger', '--op', 'stale', '--revision', birth.revision, '--input', '-', '--json'], firstInput, 4)).refusal.code, 'revision_conflict');
       assert.equal(JSON.parse(run(['unit', 'record', 'packed-ledger', '--op', 'elapsed', '--revision', birth.revision, '--input', '-', '--json'], firstInput)).replayed, true);
-      const tiny = JSON.parse(run(['unit', 'convert', 'packed-ledger', '--quantity', 'elapsed', '--to', 'min', '--json', '--output-budget', '1'], undefined, 2)); assert.equal(tiny.refusal.code, 'output_budget');
-      const minimum = JSON.parse(run(['unit', 'convert', 'packed-ledger', '--quantity', 'elapsed', '--to', 'min', '--json', '--budget', '1'], undefined, 2)).refusal.details.minimum_usable_budget; assert.ok(minimum > 1);
+      const read = ['unit', 'convert', 'packed-ledger', '--quantity', 'elapsed', '--to', 'min', '--json'];
+      const tiny = JSON.parse(run([...read, '--output-budget', '1'], undefined, 2)).output_budget_exceeded;
+      assert.equal(tiny?.omitted_result, true);
+      assert.equal(tiny.reason, 'requested_budget_infeasible');
+      assert.deepEqual(tiny.recovery, { outputBudget: 'unbounded' });
+      assert.equal(JSON.parse(run([...read, '--output-budget', tiny.recovery.outputBudget])).ok, true);
+      const packageRefusal = JSON.parse(run([...read, '--budget', '1'], undefined, 2)).refusal;
+      assert.equal(packageRefusal?.code, 'output_budget');
+      const minimum = packageRefusal.details.minimum_usable_budget;
+      assert.ok(minimum > 1);
       assert.equal(JSON.parse(run(['unit', 'convert', 'packed-ledger', '--quantity', 'elapsed', '--to', 'min', '--json', '--budget', String(minimum)])).ok, true);
       assert.equal(JSON.parse(run(['unit', 'record', 'packed-ledger', '--op', 'bad', '--revision', second.revision, '--input', '-', '--json'], JSON.stringify({ quantity: observation('bad', { notes: '\u001b[31m' }) }), 2)).refusal.code, 'invalid_input');
       for (const denominator of ['1.5', 'abc']) assert.equal(JSON.parse(run(['unit', 'record', 'packed-ledger', '--op', 'bad-denominator', '--revision', second.revision, '--input', '-', '--json'], JSON.stringify({ quantity: observation('bad', { value: { numerator: '1', denominator } }) }), 2)).refusal.code, 'invalid_input');

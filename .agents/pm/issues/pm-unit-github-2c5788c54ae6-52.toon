@@ -6,24 +6,33 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#52","github_author:unbraind"
 created_at: "2026-12-01T00:51:59Z"
-updated_at: "2026-12-02T16:10:08.688Z"
+updated_at: "2026-12-02T21:17:02.730Z"
 author: pm-github
-comments[4]{created_at,author,text}:
+comments[9]{created_at,author,text}:
   "2026-12-02T16:02:13.698Z",codex-agent,"On the #50 pm-cli 2026.11.28 pin the native all-command test reproduced 0 of 1 with read_output_surface_unsupported at unit create. The explicit-budget policy test passed 1 of 1. Convert, compare, explain and packet already declare singleton read_output. Keep the producer policy, verify all four writers including declare with typed host refusals, and exercise the package-only tiny budget independently."
   "2026-12-02T16:05:28.826Z",codex-agent,"Eleven disposable reversions produced the expected failures. Removing each of the four existing read declarations caused read_output_surface_unsupported. Adding a read declaration to each of create, record, declare or derive broke the typed host-refusal assertion. Restoring the universal budget to the tiny package-budget test restored the original host refusal. Removing the command inventory independently from README and ARCHITECTURE failed the documentation test. The restored native contract and documentation tests passed 2 of 2. Invalid native budgets test host admission separately from raw package guards."
   "2026-12-02T16:09:28.755Z",codex-agent,"The linked scoped gate passed 98 of 98 across the command contract, documentation, package metadata and workflow tests. Typecheck and lint passed. The native harness verifies typed refusals on all 24 write/control pairs as well as clean item and history state, before running ordinary write invocations."
   "2026-12-02T16:10:03.845Z",codex-agent,"Packed acceptance passed 1 of 1 in real npm and Bun consumers on the existing minimum host with Git absent. Both exercised CLI rendering, producer cursors, write budgets, and SDK writes. The updated pinned host is covered by the native contract suite."
-files[5]{path,scope}:
+  "2026-12-02T21:06:19.541Z",codex-agent,Resumed Unit review on the existing PR branch. The host changelog and published packages identify 2026.11.24 as the first release with the typed refusal. Align npm and PM installer requirements and check the item and history immediately after each refused create.
+  "2026-12-02T21:10:38.649Z",codex-agent,"The pm-cli changelog records the typed refusal in 2026.11.24 under GH-1769. A valid Unit create with host output budget 1 returned output_budget on 2026.11.22. The native harness on 2026.11.23 missed the typed rejection, and 2026.11.24 passed all seven contract tests. Reverting the peer and manifest minimum to 2026.11.5 in a disposable copy made packed npm acceptance receive command_failed in place of read_output_surface_unsupported. Reverting the old missing-SDK remedy separately failed the native contract assertion."
+  "2026-12-02T21:10:41.043Z",codex-agent,"Injected a successful create after the first typed refusal in a disposable tracker. The per-refusal assertion failed while the item existed. In a separate probe, removing the item first left persisted history and failed the ENOENT check. Removing only the per-refusal assertion allowed each test to pass after cleanup. Restoring the fixed source with no injection passed."
+  "2026-12-02T21:13:11.371Z",codex-agent,"Packed acceptance revealed a separate host-version assumption. Both 2026.11.24 and 2026.11.28 return an output_budget_exceeded omission for an infeasible native read budget. The old assertion expecting the package refusal failed at the declared floor. The revised packed test checks the native omission and executes its unbounded retry, then independently checks the package output_budget refusal and its measured retry. README and architecture identify both responses."
+  "2026-12-02T21:16:58.993Z",codex-agent,"Local gates passed. Typecheck and lint succeeded. Linked suites passed 98 and 10 tests, the refreshed docs assertion passed, and packed acceptance passed through npm and Bun on host 2026.11.24 with Git absent. Native contracts passed 7 of 7 at the floor. The lockfile and extension manifest match the peer requirement. The dev host is 2026.11.28. Strict tracker health passed in a clean clone after installing its own merge drivers. Exact-head CI is pending the branch push."
+files[7]{path,scope}:
+  manifest.json,project
   package-lock.json,project
   package.json,project
   src/commands.ts,project
   test/contracts.test.ts,project
   test/domain.test.ts,project
-tests[2]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
+  test/install.acceptance.ts,project
+tests[3]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/changelog-sync.test.ts test/ci-tiers.test.ts test/contracts.test.ts test/corpus-privacy.test.ts test/corpus-review.test.ts test/domain.test.ts test/release-workflow.test.ts test/workflow.test.ts,project,300,codex-agent,"2026-12-02T16:03:35.626Z",local_mutation,fix/declare-read-output-surfaces
   node --test --test-concurrency=2 test/install.acceptance.ts,project,900,codex-agent,"2026-12-02T16:03:38.112Z",local_mutation,fix/declare-read-output-surfaces
-docs[2]{path,scope}:
+  node --test --test-concurrency=2 test/edge.test.ts,project,300,codex-agent,"2026-12-02T21:07:48.440Z",local_mutation,fix/declare-read-output-surfaces
+docs[3]{path,scope}:
   ARCHITECTURE.md,project
+  docs/review-status.md,project
   README.md,project
 github_close_reason: ""
 github_closed_at: ""

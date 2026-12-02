@@ -4,7 +4,7 @@
   "description": "Exact quantities, units and population context for agents",
   "author": "@unbraind",
   "entry": "./dist/index.js",
-  "pm_min_version": "2026.11.5",
+  "pm_min_version": "2026.11.24",
   "priority": 90,
   "capabilities": [
     "commands",

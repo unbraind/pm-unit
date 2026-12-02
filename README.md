@@ -18,7 +18,7 @@ bunx --bun --no-install pm init quantities --defaults --agent-guidance skip --no
 bunx --bun --no-install pm package install ./node_modules/pm-unit
 ```
 
-For an existing tracker: `pm package install npm:pm-unit`. Use `pm unit --help`, `npx --no-install pm unit --help`, or `bunx --bun --no-install pm unit --help`. Node >=22.19 and native Bun are supported. The pinned SDK is 2026.11.5.
+For an existing tracker, run `pm package install npm:pm-unit`. Use `pm unit --help`, `npx --no-install pm unit --help`, or `bunx --bun --no-install pm unit --help`. Unit requires `@unbrained/pm-cli` 2026.11.24 or newer. Node >=22.19 and native Bun are supported.
 
 ## Commands
 
@@ -68,7 +68,7 @@ Example observation input for `record`:
 
 An unknown value is `null` with `unknown_reason`. Optional `uncertainty` has exact `lower` and `upper` fractions containing the declared value. Corrections append a new identity with `supersedes` and `correction_reason`. Old observations and replay keys remain intact.
 
-`unit convert`, `unit compare`, `unit explain` and `unit packet` declare host read surfaces and accept `--output-budget`. Packet also accepts `--output-limit` (1–100) and the package `--cursor`. Unit protects the complete evidence in each producer envelope and refuses generic projections and conflicting native/package options. The host refuses package cursors passed to `--output-cursor` before dispatch. Native producer continuation remains a tracked SDK blocker. SDK callers use the `cursor` input directly. A cursor binds the owner revision and query. Changed data returns `stale_cursor`. Page size defaults to 20. Default whole-envelope budget is 1,600 estimated tokens, measured as ceil(serialized UTF-8 bytes/4), with a hard 32 KiB ceiling. `output_budget` reports the verified minimum usable retry budget, or `null` when narrowing the query is necessary. Safety witnesses are never trimmed. The final renderer refuses native compaction of an outer envelope.
+`unit convert`, `unit compare`, `unit explain` and `unit packet` declare host read surfaces and accept `--output-budget`. Packet also accepts `--output-limit` (1–100) and the package `--cursor`. Unit protects the complete evidence in each producer envelope and refuses generic projections and conflicting native/package options. The host refuses package cursors passed to `--output-cursor` before dispatch. Native producer continuation remains a tracked SDK blocker. SDK callers use the `cursor` input directly. A cursor binds the owner revision and query. Changed data returns `stale_cursor`. Page size defaults to 20. Default whole-envelope budget is 1,600 estimated tokens, measured as ceil(serialized UTF-8 bytes/4), with a hard 32 KiB ceiling. When `--output-budget` cannot fit a useful response, the host returns an `output_budget_exceeded` omission with retry options. With package `--budget`, the `output_budget` refusal reports the verified minimum usable retry budget, or `null` when narrowing the query is necessary. Safety witnesses are never trimmed. The final renderer refuses native compaction of an outer envelope.
 
 The host refuses universal read-output controls on `unit create`, `unit record`, `unit declare` and `unit derive` with `read_output_surface_unsupported` (exit 2). The package `--budget` reserves each write receipt and preserves the measured package refusal. The `unit.output_budget` setting supplies the default. Choose one of the package and host budget flags. Native producer cursor and post-processing parity remain explicit SDK release blockers.
 
