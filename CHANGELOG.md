@@ -30,6 +30,7 @@
 
 ### Dependencies
 
+- Bump cross-spawn from 7.0.6 to 7.1.2
 - Bump eslint from 10.15.0 to 10.16.0 in the dependencies group ([#53](https://github.com/unbraind/pm-unit/pull/53))
 - Bump @types/node from 26.6.6 to 26.6.11 in the dependencies group ([#49](https://github.com/unbraind/pm-unit/pull/49))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#45](https://github.com/unbraind/pm-unit/pull/45))
