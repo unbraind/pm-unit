@@ -28,6 +28,16 @@ function readmeWorkspace(t: TestContext): string {
   return root;
 }
 
+test('Unit docs identify the read commands and typed write boundary', () => {
+  for (const name of ['README.md', 'ARCHITECTURE.md']) {
+    const text = readFileSync(name, 'utf8');
+    assert.match(text, /`unit convert`[^\n]*`unit compare`[^\n]*`unit explain`[^\n]*`unit packet`/);
+    assert.match(text, /`unit create`[^\n]*`unit record`[^\n]*`unit declare`[^\n]*`unit derive`[^\n]*`read_output_surface_unsupported`/);
+    assert.match(text, /`--cursor`/);
+    assert.match(text, /`--budget`/);
+  }
+});
+
 test('README example extraction preserves TypeScript fences on CRLF checkouts', () => {
   const lf = readFileSync('README.md', 'utf8').replace(/\r\n/gu, '\n');
   const snippets = readmeTypeScript(lf);
