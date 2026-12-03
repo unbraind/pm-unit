@@ -1,12 +1,14 @@
 id: pm-unit-github-2c5788c54ae6-52
 title: Native harness expects a read-output budget on unit create and blocks the host upgrade
-description: "GH issue #52: https://github.com/unbraind/pm-unit/issues/52 · author @unbraind · created 2026-12-01T00:51:59Z · updated 2026-12-01T00:52:21Z"
+description: "GH issue #52: https://github.com/unbraind/pm-unit/issues/52 · author @unbraind · state reason completed · created 2026-12-01T00:51:59Z · updated 2026-12-02T22:24:40Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#52","github_author:unbraind"
 created_at: "2026-12-01T00:51:59Z"
-updated_at: "2026-12-02T21:17:02.730Z"
+updated_at: "2026-12-03T02:34:46.298Z"
+closed_at: "2026-12-02T22:24:40Z"
+completed_at: "2026-12-02T22:24:40Z"
 author: pm-github
 comments[9]{created_at,author,text}:
   "2026-12-02T16:02:13.698Z",codex-agent,"On the #50 pm-cli 2026.11.28 pin the native all-command test reproduced 0 of 1 with read_output_surface_unsupported at unit create. The explicit-budget policy test passed 1 of 1. Convert, compare, explain and packet already declare singleton read_output. Keep the producer policy, verify all four writers including declare with typed host refusals, and exercise the package-only tiny budget independently."
@@ -34,14 +36,15 @@ docs[3]{path,scope}:
   ARCHITECTURE.md,project
   docs/review-status.md,project
   README.md,project
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-02T22:24:40Z; closing PR https://github.com/unbraind/pm-unit/pull/57 (\"Separate Unit host refusals from package budget tests\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-02T22:24:40Z; closing PR https://github.com/unbraind/pm-unit/pull/57 (\"Separate Unit host refusals from package budget tests\")"
+github_closed_at: "2026-12-02T22:24:40Z"
 github_created_at: "2026-12-01T00:51:59Z"
 github_link_only: false
 github_number: 52
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-01T00:52:21Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-02T22:24:40Z"
 github_url: "https://github.com/unbraind/pm-unit/issues/52"
 body: "The current [toolchain update #50](https://github.com/unbraind/pm-unit/pull/50) fails the [hosted Node 22 gate](https://github.com/unbraind/pm-unit/actions/runs/46543972000/job/142289680255). I also reproduced it in isolated Node 24.22.3 copies with locked dependencies and the same byte-for-byte contract test:\n\n- Default `e3378dca87bed00d99e704cfb3fa04e2c6b05e6c`, pinned CLI `2026.11.22`: selected test passed 1/1.\n- PR head `ca50bb51b991224d0977a40f561c3b807af9087b`, pinned CLI `2026.11.27`: selected test failed 0/1 with `read_output_surface_unsupported` for `unit create` at the last refusal table. Other toolchain pins also differ, so this is not a one-variable dependency bisect; the stack and typed refusal come directly from the selected CLI host.\n\nRe-run after locked install/build: `node --test --test-name-pattern='native harness executes all commands' test/contracts.test.ts`.\n\n[The fixture](https://github.com/unbraind/pm-unit/blob/ca50bb51b991224d0977a40f561c3b807af9087b/test/contracts.test.ts#L63-L72) expects a package `output_budget` receipt from the command, but supplies `global.outputBudget` to a mutation. The newer host refuses the read-only global before dispatch. Ordinary create earlier in the same fixture succeeds; this does not establish a product failure on a supported create invocation.\n\nKeep `unit create` a mutation. Assert the native host's typed refusal and verify no item or history mutation. If package-level tiny-budget behavior is intentionally supported independently, exercise it at its direct package boundary or through a documented package option rather than reclassifying the mutation as a read surface. Make the #50 engines-floor and coverage gates green without weakening the host contract.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-01T00:52:21Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-unit#37 - Adopt pm-cli 2026.11.22: verify native quantity cursors and read budgets [merged]\n> unbraind/pm-unit#4 - pm-unit: exact units, populations and derivations for quantities in agent context [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
