@@ -32,7 +32,8 @@
 
 ### Dependencies
 
-- Bump the codeql-action group across 1 directory with 2 updates
+- Bump @unbrained/pm-cli
+- Bump the codeql-action group across 1 directory with 2 updates ([#44](https://github.com/unbraind/pm-unit/pull/44))
 - Bump cross-spawn from 7.0.6 to 7.1.2 ([#55](https://github.com/unbraind/pm-unit/pull/55))
 - Bump eslint from 10.15.0 to 10.16.0 in the dependencies group ([#53](https://github.com/unbraind/pm-unit/pull/53))
 - Bump @types/node from 26.6.6 to 26.6.11 in the dependencies group ([#49](https://github.com/unbraind/pm-unit/pull/49))
