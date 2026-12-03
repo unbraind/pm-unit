@@ -12,6 +12,8 @@
 
 ### Fixed
 
+- Native harness expects a read-output budget on unit create and blocks the host upgrade ([pm-unit-github-2c5788c54ae6-52](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-52.toon))
+- Unmet spec criteria: domain declarations, provider conformance, and daily OIDC publication ([pm-unit-github-2c5788c54ae6-40](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-40.toon))
 - Generated issue sync flips the existing changelog heading and fails its own gate ([pm-unit-github-2c5788c54ae6-36](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-36.toon))
 - Node 22 revert proof misses TAP UnitRefusal failures ([pm-unit-wasm](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-wasm.toon))
 - Read the stored budget setting only when no explicit budget is given ([pm-unit-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-budget.toon))
