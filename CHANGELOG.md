@@ -32,7 +32,8 @@
 
 ### Dependencies
 
-- Bump @unbrained/pm-cli
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml
+- Bump @unbrained/pm-cli from 2026.11.28 to 2026.11.30 in the pm-toolchain group ([#59](https://github.com/unbraind/pm-unit/pull/59))
 - Bump the codeql-action group across 1 directory with 2 updates ([#44](https://github.com/unbraind/pm-unit/pull/44))
 - Bump cross-spawn from 7.0.6 to 7.1.2 ([#55](https://github.com/unbraind/pm-unit/pull/55))
 - Bump eslint from 10.15.0 to 10.16.0 in the dependencies group ([#53](https://github.com/unbraind/pm-unit/pull/53))
