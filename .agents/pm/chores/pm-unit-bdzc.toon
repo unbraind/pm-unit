@@ -1,0 +1,29 @@
+id: pm-unit-bdzc
+title: Adopt the December pm-toolchain group for gated issue sync
+description: Make the grouped dependency upgrade pass while preserving the changelog and release caller safety gates.
+type: Chore
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-unit#64"
+created_at: "2026-12-07T12:30:04.882Z"
+updated_at: "2026-12-07T12:34:20.701Z"
+author: codex-sol
+comments[4]{created_at,author,text}:
+  "2026-12-07T12:30:20.792Z",codex-sol,"Merged the main branch containing PR #66 into the Dependabot branch. Reproduce the changelog and offline caller suites with the exact dependency pins, compare failures against the released tool contracts, and keep the workflow pin independent unless evidence makes that impossible."
+  "2026-12-07T12:32:13.571Z",codex-sol,"pm-changelog 2026.12.4 treats Unreleased-only drift as advisory. The regression continues to assert heading preservation, identical bytes on rerun, and unchanged tracker and changelog bytes after default and strict checks. pm-ops 2026.12.4 requires a tag-continuation-compatible caller before the provenance, adapter, reconciliation and runtime assertions can run. Adopted its documented optional publication-commit declaration and approval grammar, retaining the release opt-in and the existing workflow SHA."
+  "2026-12-07T12:34:17.854Z",codex-sol,"Reproduced the five reported failures with the exact dependency pins after merging main. Both named files now pass all 63 tests with zero skips on Node 22.23.4, 24.19.0 and 26.13.0. The offline test executed the planner and adapter probe/verify from the canonical v2026.11.27 commit. All four linked commands passed via the tracker, including lint, typecheck and changelog:check. No upstream regression was found and no upstream issue was filed."
+  "2026-12-07T12:34:18.835Z",codex-sol,"Push and exact-head CI are pending resolution of two conflicts: the original Dependabot commit is already in the author range that the instructions require to contain only the maintainer identity, and auto-merge is enabled without an approval requirement. A passing run on a non-draft PR could merge automatically. The original bot commit and the repository automation are unchanged."
+files[4]{path,scope}:
+  .github/workflows/release.yml,project
+  CHANGELOG.md,project
+  test/changelog-sync.test.ts,project
+  test/release-workflow.test.ts,project
+tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=1 test/changelog-sync.test.ts test/release-workflow.test.ts,project,codex-sol,"2026-12-07T12:32:41.692Z",local_mutation,dependabot/npm_and_yarn/pm-toolchain-826c6a8069
+  npm run lint,project,codex-sol,"2026-12-07T12:32:42.658Z",local_mutation,dependabot/npm_and_yarn/pm-toolchain-826c6a8069
+  npm run typecheck,project,codex-sol,"2026-12-07T12:32:43.580Z",local_mutation,dependabot/npm_and_yarn/pm-toolchain-826c6a8069
+  "npm run changelog:check",project,codex-sol,"2026-12-07T12:32:44.495Z",local_mutation,dependabot/npm_and_yarn/pm-toolchain-826c6a8069
+docs[1]{path,scope}:
+  docs/release-caller-rollout.md,project
+github_url: "https://github.com/unbraind/pm-unit/pull/64"
+body: ""

@@ -93,7 +93,9 @@ test('issue sync preserves the pending release heading and its check is read-onl
   run(postImport, 0, '--', '--no-pending-release');
   const drift = readFileSync(changelog);
   assert.match(drift.toString(), /^## Unreleased$/m);
-  assert.match(run('changelog:check', 1), /tracker_changed/);
+  assert.match(run('changelog:check'), /Drift classification: pending_only/);
+  assert.deepEqual(readFileSync(changelog), drift);
+  assert.match(run('changelog:full', 1, '--', '--check-pending'), /tracker_changed/);
   assert.deepEqual(readFileSync(changelog), drift);
   assert.deepEqual(readFileSync(itemPath), item);
   assert.deepEqual(readFileSync(historyPath), history);

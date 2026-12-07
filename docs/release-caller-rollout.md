@@ -6,8 +6,13 @@ its root GitHub Actions ecosystem. The npm dependency in `package.json` selects
 the released validator used by local gates. Changelog generation, checking and
 release notes all permit empty release sections.
 
-Package-owned inputs: `{"reconcile-only":"${{ (github.event_name == 'schedule' && github.event.schedule == '41 * * * *') || inputs.retire-unpublished == true }}","retire-unpublished":"${{ github.event_name == 'workflow_dispatch' && inputs.retire-unpublished == true }}","release-enabled":"${{ github.ref == 'refs/heads/main' && vars.PM_RELEASE_APPROVED == 'true' }}","node-version":"22.19.0"}`. Existing daily schedules
-are retained, with canonical hourly reconciliation where scheduled releases exist.
+The daily and hourly schedules and the explicit retirement opt-in are unchanged.
+The caller uses Node 22.19.0 and requires `PM_RELEASE_APPROVED == 'true'` on main
+and on release tag refs. The optional string dispatch input `publication-commit`
+has no default and is not passed through the reusable job's `with` block.
+The current pinned workflow's release jobs still require main. When the workflow
+pin separately moves to a version with tag continuation, the reusable workflow
+will verify the bot actor, protected merge SHA, and live tag before publication.
 
 Cross-repository npm OIDC was proven by the merged pm-jira pilot in
 [run 43639146392](https://github.com/unbraind/pm-jira/actions/runs/43639146392),
