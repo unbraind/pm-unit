@@ -77,8 +77,15 @@ export function register(api: ExtensionApi): void {
   ] as const;
   for (const format of ['json', 'toon'] as const) api.registerRenderer(format, ctx => renderOutput(ctx.result, format).trimEnd(), { commands: definitions.map(([name]) => `unit ${name}`) });
   for (const [name, args, names, description, example] of definitions) {
-    const flags: FlagDefinition[] = [...names, 'budget'].map(flag => ({ long: `--${flag}`, value_type: 'string', value_name: flag, description: `${flag}; ${example}` }));
-    if (name === 'compare') flags.push({ long: '--across-windows', value_type: 'boolean', value_validation: 'strict', description: 'Compare the same subject, population, meaning and dimension across the explicitly named windows' });
-    api.registerCommand(defineCommand({ ...(['convert', 'compare', 'explain', 'packet'].includes(name) ? { read_output: { row_keys: [] } } : {}), name: `unit ${name}`, description, intent: 'Preserve exact quantities and their declared population context', arguments: args.map(arg => ({ name: arg, required: true, description: 'Authorized quantity owner' })), flags, examples: [example], run: ctx => runCommand(name, ctx) }));
+    const flags: FlagDefinition[] = [...names, 'budget'].map(flag => ({ long: `--${flag}`, value_type: 'string',
+      ...(flag === 'declaration' ? { value_name: 'id', description: 'Select the ID of a reviewed semantic mapping for this operand pair' }
+        : { value_name: flag, description: `${flag}; ${example}` }),
+    }));
+    const examples: string[] = [example];
+    if (name === 'compare') {
+      examples.push(example + ' --declaration <id>');
+      flags.push({ long: '--across-windows', value_type: 'boolean', value_validation: 'strict', description: 'Compare the same subject, population, meaning and dimension across the explicitly named windows' });
+    }
+    api.registerCommand(defineCommand({ ...(['convert', 'compare', 'explain', 'packet'].includes(name) ? { read_output: { row_keys: [] } } : {}), name: `unit ${name}`, description, intent: 'Preserve exact quantities and their declared population context', arguments: args.map(arg => ({ name: arg, required: true, description: 'Authorized quantity owner' })), flags, examples, run: ctx => runCommand(name, ctx) }));
   }
 }

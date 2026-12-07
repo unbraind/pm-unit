@@ -4,7 +4,7 @@ import type { Host, Snapshot } from './host.ts';
 import { insist, UnitRefusal, refusal } from './errors.ts';
 import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
 import type { QuantitySet, Quantity, Expression, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
-import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, reviewedOperands, semanticMappingRemedy } from './kernel.ts';
+import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, previewMapping, reviewedOperands, semanticMappingRemedy } from './kernel.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
   /** Canonical native identity. */
@@ -88,12 +88,8 @@ function appendMutation(state: QuantitySet, input: ReturnType<typeof RecordQuant
       const legacy = { fits: true };
       evaluateForWrite(state, { op: 'add', left: declaration.operands[0].quantity_id, right: declaration.operands[1].quantity_id, declaration_id: declaration.declaration_id }, legacy);
       return { identity: declaration.declaration_id, content: declaration, precisionPolicy: legacy.fits ? undefined : 'final-bounds-v1' as const };
-    } else {
-      const [left, right] = declaration.operands;
-      const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
-      evaluateForWrite(state, expression);
-      if (declaration.direction === 'symmetric') evaluateForWrite(state, { ...expression, left: expression.right, right: expression.left });
     }
+    previewMapping(state, declaration);
     return { identity: declaration.declaration_id, content: declaration };
   }
   let next: Quantity;
@@ -175,7 +171,9 @@ export async function compareQuantities(host: Host, raw: CompareQuantitiesInput)
     left, right,
     comparison_witness: { ...(declaration ? { declaration } : {}), across_windows: input.across_windows, left_time_window: left.time_window, right_time_window: right.time_window,
       held_constant: contextMismatch === null || contextMismatch === 'window_mismatch' ? { subject_ref: left.subject_ref, population_key: left.population_key, population_digest: left.population_digest, semantic_kind: left.semantic_kind, dimension: units[left.unit_code].dimension } : null },
-    remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : mismatch === 'semantic_mismatch' ? semanticMappingRemedy('CLI --declaration <id> or SDK declaration_id') : ordering === null ? 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals' : 'Retain source witnesses; numerical agreement does not verify the source claim' };
+    remedy: mismatch === 'window_mismatch' ? 'Opt in with --across-windows (SDK across_windows: true) to compare this same declared population across the named windows' : mismatch === 'semantic_mismatch' ? semanticMappingRemedy('CLI --declaration <id> or SDK declaration_id') : ordering === null ? (declaration
+      ? 'Record any needed replacement quantities with known values and separable uncertainty intervals, review the new operand pair, then compare using the new declaration ID'
+      : 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals') : 'Retain source witnesses; numerical agreement does not verify the source claim' };
 }
 /** Complete transitive dependency witness; never truncates operands or denominators. */
 export function explanation(state: QuantitySet, key: string, seen = new Set<string>()): { quantity: Quantity; derivation: QuantitySet['derivations'][number] | null; dependencies: Quantity[]; derivation_witnesses: DerivationWitness[]; declarations?: DomainDeclaration[] } {

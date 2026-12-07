@@ -149,6 +149,7 @@ export function reviewedOperands(state: QuantitySet, id: string, left: string, r
 /** Resolve an optional declaration for the evaluator and its persisted witness. */
 export function expressionDeclaration(state: QuantitySet, ast: Expression): DomainDeclaration | undefined {
   if (ast.declaration_id === undefined) return undefined;
+  insist(ast.op !== 'multiply' && ast.op !== 'divide', 'invalid_input', 'The review does not cover this operation');
   return reviewedOperands(state, ast.declaration_id, ast.left, ast.right, ast.op);
 }
 /** Evaluate a bounded typed expression, retaining denominator witnesses and unknowns. */
@@ -164,7 +165,7 @@ export function semanticMappingRemedy(selector = 'declaration_id'): string {
   return `Use matching semantic kinds or select a reviewed semantic mapping with ${selector} after matching dimension, subject, population and window`;
 }
 /** Shared deterministic evaluator for admitted state; no shell or expression evaluation. */
-export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: boolean }): Quantity {
+export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: boolean }, replay = false): Quantity {
   const left = quantity(state, ast.left); const right = quantity(state, ast.right); const additive = ast.op === 'add' || ast.op === 'subtract';
   const declaration = expressionDeclaration(state, ast);
   if (additive) {
@@ -187,7 +188,15 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
   } else rightUnit = left.unit_code;
   const valueRight = right.value === null ? null : scaled(right.value, right.unit_code, rightUnit);
   trackLegacy(legacy, valueRight === null ? [] : [valueRight]);
-  if (ast.op === 'divide' && valueRight !== null) insist(valueRight[0] !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
+  if (ast.op === 'divide' && valueRight !== null) {
+    insist(valueRight[0] !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
+    // Unit scales and rational denominators are positive, so zero inclusion is scale-independent.
+    // Older readers skipped this check when replaying a null result.
+    if (right.uncertainty && (left.value !== null || !replay)) {
+      insist(!(BigInt(right.uncertainty.lower.numerator) <= 0n && BigInt(right.uncertainty.upper.numerator) >= 0n),
+        'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
+    }
+  }
   const mergedProvenance = [...new Map([...left.provenance, ...right.provenance, ...(declaration?.evidence ?? [])].map(ref => [digest(ref), ref])).values()];
   insist(mergedProvenance.length <= 16, 'limit_exceeded', 'Derived quantity would retain more than sixteen distinct source fragments', 'Use operands with fewer distinct sources or partition the calculation');
   const result = { ...left, quantity_id: 'evaluated', value: left.value === null || valueRight === null ? null : checked(...combine(fraction(left.value), valueRight, ast.op)), unit_code: unit,
@@ -200,13 +209,19 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
   else if (left.uncertainty || right.uncertainty) {
     const l = left.uncertainty ?? { lower: left.value!, upper: left.value! }; const r = right.uncertainty ?? { lower: right.value!, upper: right.value! };
     const bounds = [r.lower, r.upper].map(value => scaled(value, right.unit_code, rightUnit));
-    if (ast.op === 'divide') insist(!(bounds[0][0] <= 0n && bounds[1][0] >= 0n), 'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
     const corners = [l.lower, l.upper].flatMap(a => bounds.map(b => combine(fraction(a), b, ast.op)));
     trackLegacy(legacy, [...bounds, ...corners]);
     corners.sort(orderFractions);
     result.uncertainty = { lower: checked(...corners[0]), upper: checked(...corners[3]) };
   }
   return normalizeQuantity(result);
+}
+/** Preview every authorized subtraction using the same evaluator on admission and read-back. */
+export function previewMapping(state: QuantitySet, declaration: SemanticCompatibility): void {
+  const [left, right] = declaration.operands;
+  const expression = { op: 'subtract' as const, left: left.quantity_id, right: right.quantity_id, declaration_id: declaration.declaration_id };
+  evaluate(state, expression);
+  if (declaration.direction === 'symmetric') evaluate(state, { ...expression, left: expression.right, right: expression.left });
 }
 /** Fail closed on corruption, unsupported versions and broken immutable replay witnesses. */
 export function readState(raw: unknown): QuantitySet {
@@ -239,10 +254,11 @@ export function readState(raw: unknown): QuantitySet {
   for (const row of state.derivations) {
     insist(row.operands.every(operand => available.has(operand.quantity_id)), 'invalid_record', 'Derivation dependencies are not acyclic');
     const legacy = state.version === 4 ? undefined : { fits: true };
-    const expected = { ...evaluate(state, row.expression, legacy), quantity_id: row.quantity.quantity_id, notes: row.quantity.notes };
+    const expected = { ...evaluate(state, row.expression, legacy, row.quantity.value === null), quantity_id: row.quantity.quantity_id, notes: row.quantity.notes };
     insist(legacy?.fits !== false, 'invalid_record', 'Derivation requires the newer owner precision policy');
     insist(canonical(expected) === canonical(row.quantity), 'invalid_record', 'Derived result does not reproduce its exact witnesses'); available.add(row.quantity.quantity_id);
   }
+  for (const declaration of declarations) if (declaration.kind === 'semantic_compatibility') previewMapping(state, declaration);
   insist(Buffer.byteLength(canonical(state)) <= 65536, 'limit_exceeded', 'Quantity owner exceeds 64 KiB', 'Create a successor or partition the quantity set; do not evict receipts');
   return state;
   } catch (error) {

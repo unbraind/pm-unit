@@ -6,8 +6,27 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#56","github_author:unbraind"
 created_at: "2026-12-02T08:25:12Z"
-updated_at: "2026-12-03T02:34:46.416Z"
+updated_at: "2026-12-07T10:42:21.238Z"
 author: pm-github
+comments[3]{created_at,author,text}:
+  "2026-12-07T10:33:01.497Z",codex-sol,"Read all 13 deferred threads and their replies. Start with denominator interval safety and symmetric mapping read-back. Verify API, CLI, release controls and offline setup against the current main and reusable workflow pin. Keep historical replay and unmapped comparisons compatible."
+  "2026-12-07T10:39:08.975Z",codex-sol,"All 13 findings still apply. The test-side verification of completion and replacement-pin publisher allowlist are package-owned. The live publisher action condition is unchanged in the active pm-ops pin, v2026.12.06, and upstream main. Track the cross-repo runtime gate and eventual removal of the pin exception in pm-unit-publish-action-gate."
+  "2026-12-07T10:42:17.084Z",codex-sol,"Revert proofs: all 14 isolated changes failed their named regression with exit 1. Domain: remove denominator-interval refusal, read-back preview, or pre-lookup operator refusal; restore original remedy or help. Workflow and docs: restore the old checkout rule; remove publisher directory, publisher body, empty-discovery action, verify completion, replacement-pin strict gate, artifact name, or open queued action checks; restore the original offline docs. The packed host rendered the mapped and unmapped help examples. PM-linked typecheck, domain tests (22), exact-pin workflow tests (61), and lint passed. Initial changelog check observed expected tracker-state and dependency-link drift; regenerate after release."
+files[6]{path,scope}:
+  src/api.ts,project
+  src/commands.ts,project
+  src/kernel.ts,project
+  test/domain.test.ts,project
+  test/fixtures/release-publication.yml,project
+  test/release-workflow.test.ts,project
+tests[5]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  npm run typecheck,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
+  node --test --test-concurrency=1 test/domain.test.ts,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
+  env GITHUB_ACTIONS=true node --test --test-concurrency=1 test/release-workflow.test.ts,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
+  npm run lint,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
+  "npm run changelog:check",project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
+docs[1]{path,scope}:
+  docs/release-caller-rollout.md,project
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-02T08:25:12Z"
