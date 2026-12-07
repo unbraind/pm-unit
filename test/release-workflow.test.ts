@@ -16,7 +16,7 @@ import { inspectReleaseCaller } from 'pm-ops/release-caller';
 
 /** Inputs and permissions the package deliberately passes to the shared transaction. */
 interface ReleaseCaller {
-  on: { schedule: { cron: string }[]; workflow_dispatch: { inputs: Record<string, { type: string; default: boolean }> } };
+  on: { schedule: { cron: string }[]; workflow_dispatch: { inputs: Record<string, { type: string; required?: boolean; default?: boolean }> } };
   permissions: Record<string, string>;
   jobs: { release: { uses: string; permissions: Record<string, string>; with: Record<string, string | boolean> } };
 }
@@ -67,6 +67,14 @@ test('daily preparation and hourly reconciliation retain the canonical schedule 
   assert.equal(caller.jobs.release.with['retire-unpublished'], "${{ github.event_name == 'workflow_dispatch' && inputs.retire-unpublished == true }}");
 });
 
+test('publication dispatch accepts only an optional string input without a default', () => {
+  const publicationCommit = caller.on.workflow_dispatch.inputs['publication-commit'];
+  assert.equal(publicationCommit.type, 'string');
+  assert.equal(publicationCommit.required, false);
+  assert.ok(!Object.hasOwn(publicationCommit, 'default'));
+  assert.ok(!Object.hasOwn(caller.jobs.release.with, 'publication-commit'), 'The shared workflow reads the event input');
+});
+
 test('generation, checking and notes explicitly allow empty release sections before shared persistence ships', () => {
   for (const name of ['changelog', 'changelog:full', 'changelog:check', 'release:notes']) {
     assert.ok(changelogArguments(name).includes('--include-empty'), name);
@@ -83,7 +91,7 @@ test('package-owned approval and preparation inputs are preserved', () => {
   assert.deepEqual(caller.jobs.release.with, {
   "reconcile-only": "${{ (github.event_name == 'schedule' && github.event.schedule == '41 * * * *') || inputs.retire-unpublished == true }}",
   "retire-unpublished": "${{ github.event_name == 'workflow_dispatch' && inputs.retire-unpublished == true }}",
-  "release-enabled": "${{ github.ref == 'refs/heads/main' && vars.PM_RELEASE_APPROVED == 'true' }}",
+  "release-enabled": "${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v')) && vars.PM_RELEASE_APPROVED == 'true' }}",
   "node-version": "22.19.0"
 });
 });

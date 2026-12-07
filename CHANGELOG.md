@@ -32,6 +32,7 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group across 1 directory with 3 updates
 - Bump the dependencies group with 3 updates ([#65](https://github.com/unbraind/pm-unit/pull/65))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml from 2026.11.25 to 2026.11.29 in the pm-github-workflows group ([#61](https://github.com/unbraind/pm-unit/pull/61))
 - Bump pm-changelog from 2026.11.27 to 2026.11.30 in the pm-toolchain group ([#60](https://github.com/unbraind/pm-unit/pull/60))
