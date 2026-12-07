@@ -55,9 +55,9 @@
     "@unbrained/pm-cli": ">=2026.11.24"
   },
   "devDependencies": {
-    "@babel/eslint-parser": "8.1.2",
-    "@babel/parser": "8.1.3",
-    "@babel/plugin-syntax-typescript": "8.0.3",
+    "@babel/eslint-parser": "8.1.5",
+    "@babel/parser": "8.1.5",
+    "@babel/plugin-syntax-typescript": "8.1.5",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/istanbul-lib-instrument": "^1.7.8",
     "@types/istanbul-lib-report": "^3.0.3",
