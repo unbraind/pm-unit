@@ -1,0 +1,17 @@
+id: pm-unit-publish-action-gate
+title: Adopt a Daily Release pin with a fail-closed npm publisher action gate
+description: "The current reusable pm-ops pin admits an empty verify action to the npm publisher. Require publish or recover and npm enabled in pm-ops, release a tagged pin, then update the pm-unit caller and remove its exact legacy-pin exception. Verify empty and complete cannot publish. Verify-mode completion is now tested separately."
+type: Task
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-07T10:38:04.868Z"
+updated_at: "2026-12-07T10:42:15.082Z"
+author: codex-sol
+parent: pm-unit-github-2c5788c54ae6-56
+comments[1]{created_at,author,text}:
+  "2026-12-07T10:42:12.523Z",codex-sol,The exception applies only to the exact active v2026.11.27 commit. The replacement-pin fixture rejects the old condition. No pm-ops workflow was changed in this package-only PR.
+files[2]{path,scope}:
+  .github/workflows/release.yml,project
+  test/release-workflow.test.ts,project
+body: ""

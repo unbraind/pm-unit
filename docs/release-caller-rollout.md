@@ -18,7 +18,7 @@ The package owner must verify or configure the GitHub Actions trusted publisher 
 
 The suite exercises the packaged planner contract with synthetic release evidence. GitHub Actions also fetches the caller’s exact canonical pm-ops tag over public Git into a temporary repository and requires the workflow-source checks. A missing tag, a tag/SHA mismatch, or a failed source assertion fails CI. The release attestation gate verifies canonical caller provenance.
 
-Preload the canonical pm-ops tag while online. The tag comes from the comment beside the caller’s workflow pin.
+Before going offline, use Node.js 22.19.0 or newer and run `npm ci` to install the development dependencies. If they are already installed from the current lockfile, reuse them. Preload the canonical pm-ops tag while online. The tag comes from the comment beside the caller’s workflow pin.
 
 ```sh
 TOOLS_GIT_DIR=$(mktemp -d)

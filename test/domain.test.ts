@@ -153,6 +153,31 @@ test('reviewed semantic mapping scopes exact comparison and subtraction to its p
   assert.throws(() => readState(stored), hasCode('invalid_record'));
 });
 
+test('operators no declaration can authorize fail before declaration lookup', async t => {
+  const { host, id, pmRoot } = await mappingFixture(t);
+  const { state, revision } = await readQuantitySet(host, id);
+  const events = await historyEvents(pmRoot, id);
+  for (const [op, code] of [['multiply', 'invalid_input'], ['divide', 'invalid_input'], ['add', 'not_found'], ['subtract', 'not_found']] as const) {
+    const expression = { op, left: 'left', right: 'right', declaration_id: 'missing' };
+    assert.throws(() => evaluateQuantityExpression(state, expression), hasCode(code));
+    await assert.rejects(deriveQuantity(host, { id, revision, op, quantity_id: op, expression }), hasCode(code));
+  }
+  assert.equal(await historyEvents(pmRoot, id), events);
+});
+
+test('unit compare help describes the reviewed mapping selector and both examples', async t => {
+  const harness = await createExtensionTestHarness(extension, { capabilities: ['commands', 'schema', 'renderers'] });
+  t.after(() => harness.deactivate());
+  const { command: compare, flags } = harness.assertCommandContract({ command: 'unit compare' });
+  assert.deepEqual(compare.examples, [
+    'pm unit compare ledger --left elapsed --right summed',
+    'pm unit compare ledger --left elapsed --right summed --declaration <id>',
+  ]);
+  const selector = flags.find(flag => flag.long === '--declaration');
+  assert.equal(selector?.value_name, 'id');
+  assert.match(selector.description ?? '', /ID of a reviewed semantic mapping/);
+});
+
 test('mapping admission refuses unsupported context and incomplete review before consuming any revision', async t => {
   const cases: [Partial<Quantity>, string][] = [
     [{ semantic_kind: 'elapsed_latency' }, 'invalid_input'], [{ unit_code: 'm' }, 'dimension_mismatch'],
@@ -213,6 +238,12 @@ for (const unknown of [false, true]) test(`mapping CLI and SDK return identical 
   assert.equal(sdk.reason, unknown ? 'unknown_operand' : null);
   assert.equal(sdk.ordering, unknown ? null : 1);
   assert.deepEqual(sdk.missing_ids, unknown ? ['right'] : []);
+  if (unknown) {
+    assert.match(sdk.remedy, /replacement quantities with known values.*review the new operand pair.*new declaration ID/);
+    const unmappedUnknown = await compareQuantities(host, { id, left: 'right', right: 'right' });
+    assert.equal(unmappedUnknown.reason, 'unknown_operand');
+    assert.equal(unmappedUnknown.remedy, 'Record compatible units, semantic kinds, subjects and populations with known values and separable uncertainty intervals');
+  }
   const expression = { op: 'subtract' as const, left: 'left', right: 'right', declaration_id: 'review' };
   const preview = evaluateQuantityExpression((await readQuantitySet(host, id)).state, expression);
   const derived = await run('derive', { op: 'delta', revision: recovered.revision, input: JSON.stringify({ quantity_id: 'delta', expression }) });
@@ -340,6 +371,72 @@ test('mixed-unit ordering and interval arithmetic bound only the final result', 
     { numerator: '1', denominator: '9'.repeat(80) });
 });
 
+/** Synthetic owner exported by the unmodified a4c8634 merge-base writer. */
+function historicalNullDivisionOwner() {
+  return QuantitySetSchema.parse(JSON.parse(readFileSync(new URL('./fixtures/null-division-v4.json', import.meta.url), 'utf8')));
+}
+
+test('historical wide null division and unrelated quantities load without rewriting', async t => {
+  const historical = historicalNullDivisionOwner();
+  const { host, id, pmRoot } = await fixture(t);
+  await host.client.update(id, { field: [`unit_state=${canonical(historical)}`] });
+  const events = await historyEvents(pmRoot, id);
+  const { state, revision } = await readQuantitySet(host, id);
+  assert.equal(state.version, 4);
+  assert.equal(state.precision_policy, 'final-bounds-v1');
+  assert.deepEqual(state, historical);
+  assert.equal((await explainQuantity(host, { id, quantity: 'historical-quotient' })).quantity.value, null);
+  assert.deepEqual((await explainQuantity(host, { id, quantity: 'unrelated' })).quantity.value, integer(120n));
+  assert.equal((await readQuantitySet(host, id)).revision, revision);
+  assert.equal(await historyEvents(pmRoot, id), events);
+
+  const forged = structuredClone(state);
+  const result = forged.derivations[0].quantity;
+  result.unknown_reason = 'Not the original missing operand';
+  const receipt = forged.operations.find(row => row.result.identity === result.quantity_id)!;
+  receipt.result.digest = digest(result);
+  receipt.result_digest = digest(receipt.result);
+  assert.throws(() => readState(forged), { code: 'invalid_record', message: 'Derived result does not reproduce its exact witnesses' });
+});
+
+test('new null division refuses the historical zero-spanning denominator on write and preview', async t => {
+  const { host, id, pmRoot } = await fixture(t);
+  const historicalOwner = historicalNullDivisionOwner();
+  const [{ expression, operands }] = historicalOwner.derivations;
+  for (const { quantity_id } of operands) {
+    const observation = historicalOwner.observations.find(row => row.quantity_id === quantity_id)!;
+    await recordQuantity(host, await request(host, id, quantity_id, observation));
+  }
+  const zero = integer(0n), one = integer(1n);
+  const safe = await recordQuantity(host, await request(host, id, 'safe', { unit_code: '%', value: one, uncertainty: { lower: one, upper: one } }));
+  await recordQuantity(host, await request(host, id, 'negative', {
+    unit_code: '%', value: integer(-2n), uncertainty: { lower: integer(-3n), upper: integer(-1n) },
+  }));
+  const { state, revision } = await readQuantitySet(host, id);
+  const events = await historyEvents(pmRoot, id);
+  await assert.rejects(deriveQuantity(host, { id, revision, op: 'unsafe-division', quantity_id: 'delta', expression }), hasCode('divide_by_zero'));
+  assert.throws(() => evaluateQuantityExpression(state, expression), hasCode('divide_by_zero'));
+  assert.equal(await historyEvents(pmRoot, id), events);
+  const safeExpression = { ...expression, right: 'safe' };
+  assert.equal(evaluateQuantityExpression(state, safeExpression).value, null);
+  assert.equal(evaluateQuantityExpression(state, { ...expression, right: 'negative' }).value, null);
+  await deriveQuantity(host, { id, revision, op: 'safe-division', quantity_id: 'delta', expression: safeExpression });
+  const historical = (await readQuantitySet(host, id)).state;
+  assert.equal(historical.version, 1);
+  // Reconstruct a formerly admissible receipt: the historical denominator point fits, but its interval includes zero.
+  const denominator = historical.observations.find(row => row.quantity_id === 'safe')!;
+  denominator.uncertainty!.lower = zero;
+  const operation = historical.operations.find(row => row.operation_id === safe.operation_id)!;
+  operation.result.digest = digest(denominator);
+  operation.result_digest = digest(operation.result);
+  historical.derivations[0].operands[1].digest = operation.result.digest;
+  assert.deepEqual(readState(historical), historical);
+  assert.throws(() => evaluateQuantityExpression(historical, safeExpression), hasCode('divide_by_zero'));
+  historical.version = 4;
+  historical.precision_policy = 'final-bounds-v1';
+  assert.deepEqual(readState(historical), historical, 'Upgraded owners can still contain legacy null derivations');
+});
+
 test('mapping admission previews each authorized subtraction before writing', async t => {
   const { host, id, input, pmRoot } = await mappingFixture(t, { unit_code: 'cm', value: integer(100n - 10n ** 80n) }, { unit_code: 'm', value: integer(1n) });
   const events = await historyEvents(pmRoot, id);
@@ -356,6 +453,13 @@ test('mapping admission previews each authorized subtraction before writing', as
   const current = await readQuantitySet(host, id);
   const result = evaluateQuantityExpression(current.state, { op: 'subtract', left: 'left', right: 'right', declaration_id: input.declaration.declaration_id });
   assert.deepEqual(result.value, integer(10n ** 78n));
+  assert.deepEqual(readState(current.state), current.state, 'The same pair is readable as a forward-only review');
+  const restored = structuredClone(current.state);
+  restored.declarations![0] = reverse;
+  const receipt = restored.operations.at(-1)!;
+  receipt.result.digest = digest(reverse);
+  receipt.result_digest = digest(receipt.result);
+  assert.throws(() => readState(restored), hasCode('limit_exceeded'), 'Restored symmetric review must pass the reverse subtraction preview');
 });
 
 test('owner versions distinguish bare records, reviewed partitions and semantic mappings', async t => {

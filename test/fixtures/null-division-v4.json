@@ -1,0 +1,185 @@
+{
+  "version": 4,
+  "quantity_set_key": "measurements",
+  "observations": [
+    {
+      "quantity_id": "unknown",
+      "value": null,
+      "unknown_reason": "No reading",
+      "unit_code": "s",
+      "semantic_kind": "elapsed_latency",
+      "subject_ref": "endpoint",
+      "population_key": "requests",
+      "population_digest": "c3aac36efe8db784baeddbf440fdf1cf12540dfc204e3dcc16313df8436bcb1b",
+      "time_window": "2026-11-05",
+      "acquisition": "reported",
+      "observed_at": "2026-11-05T00:00:00Z",
+      "provenance": [
+        {
+          "item_id": "corpus-source",
+          "item_hash": "21773a15ea7fbcad98234abc70cf4848cd169c9c839eac0cae0bc49e0b4315f6",
+          "field_pointer": "/description"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "quantity_id": "unsafe",
+      "value": {
+        "numerator": "1",
+        "denominator": "99999999999999999999999999999999999999999999999999999999999999999999999999999999"
+      },
+      "unit_code": "%",
+      "semantic_kind": "elapsed_latency",
+      "subject_ref": "endpoint",
+      "population_key": "requests",
+      "population_digest": "c3aac36efe8db784baeddbf440fdf1cf12540dfc204e3dcc16313df8436bcb1b",
+      "time_window": "2026-11-05",
+      "uncertainty": {
+        "lower": {
+          "numerator": "0",
+          "denominator": "1"
+        },
+        "upper": {
+          "numerator": "1",
+          "denominator": "1"
+        }
+      },
+      "acquisition": "reported",
+      "observed_at": "2026-11-05T00:00:00Z",
+      "provenance": [
+        {
+          "item_id": "corpus-source",
+          "item_hash": "21773a15ea7fbcad98234abc70cf4848cd169c9c839eac0cae0bc49e0b4315f6",
+          "field_pointer": "/description"
+        }
+      ],
+      "notes": ""
+    },
+    {
+      "quantity_id": "unrelated",
+      "value": {
+        "numerator": "120",
+        "denominator": "1"
+      },
+      "unit_code": "s",
+      "semantic_kind": "elapsed_latency",
+      "subject_ref": "endpoint",
+      "population_key": "requests",
+      "population_digest": "c3aac36efe8db784baeddbf440fdf1cf12540dfc204e3dcc16313df8436bcb1b",
+      "time_window": "2026-11-05",
+      "acquisition": "reported",
+      "observed_at": "2026-11-05T00:00:00Z",
+      "provenance": [
+        {
+          "item_id": "corpus-source",
+          "item_hash": "21773a15ea7fbcad98234abc70cf4848cd169c9c839eac0cae0bc49e0b4315f6",
+          "field_pointer": "/description"
+        }
+      ],
+      "notes": ""
+    }
+  ],
+  "derivations": [
+    {
+      "quantity": {
+        "quantity_id": "historical-quotient",
+        "value": null,
+        "unknown_reason": "Missing operands: unknown",
+        "unit_code": "s",
+        "semantic_kind": "divide.9eb5ce93737d1f984499dd9f31a25cbebb1eb2773f433f0128c911031e077b9e",
+        "subject_ref": "endpoint",
+        "population_key": "requests",
+        "population_digest": "c3aac36efe8db784baeddbf440fdf1cf12540dfc204e3dcc16313df8436bcb1b",
+        "time_window": "2026-11-05",
+        "acquisition": "estimated",
+        "observed_at": "2026-11-05T00:00:00Z",
+        "provenance": [
+          {
+            "item_id": "corpus-source",
+            "item_hash": "21773a15ea7fbcad98234abc70cf4848cd169c9c839eac0cae0bc49e0b4315f6",
+            "field_pointer": "/description"
+          }
+        ],
+        "notes": ""
+      },
+      "expression": {
+        "op": "divide",
+        "left": "unknown",
+        "right": "unsafe"
+      },
+      "operands": [
+        {
+          "quantity_id": "unknown",
+          "digest": "53d57daa7cdf0e1c563708ee1c39bffa2e2a1886840b1942d2dba5133d2e2a25"
+        },
+        {
+          "quantity_id": "unsafe",
+          "digest": "f82219a397a471e0d9fdce402d624e4e201e4c4822fdd1ce5188e64302cacd96"
+        }
+      ],
+      "declaration_digest": "277e081d25593d64c47d3fc5e5755476830dd54a335d1d01c93a706e2194780f",
+      "limitations": [
+        "Declared context only; source truth and freshness are unknown."
+      ]
+    }
+  ],
+  "operations": [
+    {
+      "operation_id": "birth",
+      "request_digest": "81a5e40d0c84ebdd9e85d0b9e747b23ce51e6e2540f8b1150d2ac26c5b841c95",
+      "result": {
+        "kind": "create",
+        "identity": "corpus-ledger",
+        "sequence": 1,
+        "digest": "4b857c5d019ec6f2c1b13075222913e85be1d8f67ddc44a03fcca6c8ab9f0a49"
+      },
+      "result_digest": "779491880b525012c6adcb53ff90c0530778463a8289516eacdaa038d4f5e69f"
+    },
+    {
+      "operation_id": "record-unknown",
+      "request_digest": "e59e8457773650f2fd7d8ad36befb6363f597c30fc6eeb405009d7e307ccba28",
+      "result": {
+        "kind": "record",
+        "identity": "unknown",
+        "sequence": 2,
+        "digest": "53d57daa7cdf0e1c563708ee1c39bffa2e2a1886840b1942d2dba5133d2e2a25"
+      },
+      "result_digest": "cba02ce7dde1c1c7562cc7d3af24c1f258e2f6725bc068d4e70f6e855106a8fe"
+    },
+    {
+      "operation_id": "record-unsafe",
+      "request_digest": "d422d6f6d2723f7a2ac03e2450afe3cd3c96a1350aaf53e209b60eb1b8c40b75",
+      "result": {
+        "kind": "record",
+        "identity": "unsafe",
+        "sequence": 3,
+        "digest": "f82219a397a471e0d9fdce402d624e4e201e4c4822fdd1ce5188e64302cacd96"
+      },
+      "result_digest": "9a2da1f82c063955509632456a5644abf3b68d6ce5faf434c7daeb9cb698efb2"
+    },
+    {
+      "operation_id": "record-unrelated",
+      "request_digest": "6f81a94d5c4bde36b91cbc84b1b5e685ab08e43b4182a940ca78ab3cc2c79bd6",
+      "result": {
+        "kind": "record",
+        "identity": "unrelated",
+        "sequence": 4,
+        "digest": "8e5578ed08a994cd64d122a7c0f57ac5cb695263a387c951d872ff659dbe1a2e"
+      },
+      "result_digest": "9661c8a49a3af5d0e0f7524cb930b2636973d2d35a4a32e2c0334f0c00f62de6"
+    },
+    {
+      "operation_id": "historical-division",
+      "request_digest": "1b0c11bc60d9d958787bad87946a60fa06a05e9aba92b09afbea672fc743297b",
+      "result": {
+        "kind": "derive",
+        "identity": "historical-quotient",
+        "sequence": 5,
+        "digest": "11e89eb81796b4308a91b9483ed054a88827750f7511a8fefc7a9a7d036979ea"
+      },
+      "result_digest": "dfa80793fcc2834657e0f24309e73e7e1e6b2ed7c860f922ae12703d6247a535"
+    }
+  ],
+  "precision_policy": "final-bounds-v1"
+}
