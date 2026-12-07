@@ -371,21 +371,51 @@ test('mixed-unit ordering and interval arithmetic bound only the final result', 
     { numerator: '1', denominator: '9'.repeat(80) });
 });
 
-test('unknown division checks a known denominator interval before preview and write, without breaking null replay', async t => {
+/** Synthetic owner exported by the unmodified a4c8634 merge-base writer. */
+function historicalNullDivisionOwner() {
+  return QuantitySetSchema.parse(JSON.parse(readFileSync(new URL('./fixtures/null-division-v4.json', import.meta.url), 'utf8')));
+}
+
+test('historical wide null division and unrelated quantities load without rewriting', async t => {
+  const historical = historicalNullDivisionOwner();
   const { host, id, pmRoot } = await fixture(t);
-  await recordQuantity(host, await request(host, id, 'unknown', { value: null, unknown_reason: 'No reading' }));
-  const tiny = { numerator: '1', denominator: '9'.repeat(80) };
+  await host.client.update(id, { field: [`unit_state=${canonical(historical)}`] });
+  const events = await historyEvents(pmRoot, id);
+  const { state, revision } = await readQuantitySet(host, id);
+  assert.equal(state.version, 4);
+  assert.equal(state.precision_policy, 'final-bounds-v1');
+  assert.deepEqual(state, historical);
+  assert.equal((await explainQuantity(host, { id, quantity: 'historical-quotient' })).quantity.value, null);
+  assert.deepEqual((await explainQuantity(host, { id, quantity: 'unrelated' })).quantity.value, integer(120n));
+  assert.equal((await readQuantitySet(host, id)).revision, revision);
+  assert.equal(await historyEvents(pmRoot, id), events);
+
+  const forged = structuredClone(state);
+  const result = forged.derivations[0].quantity;
+  result.unknown_reason = 'Not the original missing operand';
+  const receipt = forged.operations.find(row => row.result.identity === result.quantity_id)!;
+  receipt.result.digest = digest(result);
+  receipt.result_digest = digest(receipt.result);
+  assert.throws(() => readState(forged), { code: 'invalid_record', message: 'Derived result does not reproduce its exact witnesses' });
+});
+
+test('new null division refuses the historical zero-spanning denominator on write and preview', async t => {
+  const { host, id, pmRoot } = await fixture(t);
+  const historicalOwner = historicalNullDivisionOwner();
+  const [{ expression, operands }] = historicalOwner.derivations;
+  for (const { quantity_id } of operands) {
+    const observation = historicalOwner.observations.find(row => row.quantity_id === quantity_id)!;
+    await recordQuantity(host, await request(host, id, quantity_id, observation));
+  }
   const zero = integer(0n), one = integer(1n);
-  await recordQuantity(host, await request(host, id, 'unsafe', { unit_code: '%', value: tiny, uncertainty: { lower: zero, upper: one } }));
   const safe = await recordQuantity(host, await request(host, id, 'safe', { unit_code: '%', value: one, uncertainty: { lower: one, upper: one } }));
   await recordQuantity(host, await request(host, id, 'negative', {
     unit_code: '%', value: integer(-2n), uncertainty: { lower: integer(-3n), upper: integer(-1n) },
   }));
   const { state, revision } = await readQuantitySet(host, id);
   const events = await historyEvents(pmRoot, id);
-  const expression = { op: 'divide' as const, left: 'unknown', right: 'unsafe' };
-  assert.throws(() => evaluateQuantityExpression(state, expression), hasCode('divide_by_zero'));
   await assert.rejects(deriveQuantity(host, { id, revision, op: 'unsafe-division', quantity_id: 'delta', expression }), hasCode('divide_by_zero'));
+  assert.throws(() => evaluateQuantityExpression(state, expression), hasCode('divide_by_zero'));
   assert.equal(await historyEvents(pmRoot, id), events);
   const safeExpression = { ...expression, right: 'safe' };
   assert.equal(evaluateQuantityExpression(state, safeExpression).value, null);
@@ -397,22 +427,14 @@ test('unknown division checks a known denominator interval before preview and wr
   const denominator = historical.observations.find(row => row.quantity_id === 'safe')!;
   denominator.uncertainty!.lower = zero;
   const operation = historical.operations.find(row => row.operation_id === safe.operation_id)!;
-  /** Keep restored receipt digests consistent with the updated observation. */
-  function restoreDenominatorReceipt() {
-    operation.result.digest = digest(denominator);
-    operation.result_digest = digest(operation.result);
-    historical.derivations[0].operands[1].digest = operation.result.digest;
-  }
-  restoreDenominatorReceipt();
+  operation.result.digest = digest(denominator);
+  operation.result_digest = digest(operation.result);
+  historical.derivations[0].operands[1].digest = operation.result.digest;
   assert.deepEqual(readState(historical), historical);
   assert.throws(() => evaluateQuantityExpression(historical, safeExpression), hasCode('divide_by_zero'));
   historical.version = 4;
   historical.precision_policy = 'final-bounds-v1';
   assert.deepEqual(readState(historical), historical, 'Upgraded owners can still contain legacy null derivations');
-  denominator.value = tiny;
-  restoreDenominatorReceipt();
-  assert.equal(QuantitySetSchema.safeParse(historical).success, true);
-  assert.throws(() => readState(historical), hasCode('invalid_record'), 'A zero-spanning interval with a wide scaled point is not a legacy replay');
 });
 
 test('mapping admission previews each authorized subtraction before writing', async t => {

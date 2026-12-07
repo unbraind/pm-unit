@@ -165,7 +165,7 @@ export function semanticMappingRemedy(selector = 'declaration_id'): string {
   return `Use matching semantic kinds or select a reviewed semantic mapping with ${selector} after matching dimension, subject, population and window`;
 }
 /** Shared deterministic evaluator for admitted state; no shell or expression evaluation. */
-export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: boolean }, replay = false): Quantity {
+export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: boolean }, replayingNull = false): Quantity {
   const left = quantity(state, ast.left); const right = quantity(state, ast.right); const additive = ast.op === 'add' || ast.op === 'subtract';
   const declaration = expressionDeclaration(state, ast);
   if (additive) {
@@ -191,9 +191,9 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
   if (ast.op === 'divide' && valueRight !== null) {
     insist(valueRight[0] !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
     // Unit scales and rational denominators are positive, so zero inclusion is scale-independent.
-    // Before wide intermediates were supported, a null result could skip the interval check
-    // only when the scaled denominator point fit the legacy precision limit.
-    if (right.uncertainty && (left.value !== null || !replay || !fits(reduced(...valueRight)))) {
+    // A recorded null result used the old interval policy, regardless of the owner version.
+    // Replay still checks the exact point above and reproduces the stored result.
+    if (right.uncertainty && (left.value !== null || !replayingNull)) {
       insist(!(BigInt(right.uncertainty.lower.numerator) <= 0n && BigInt(right.uncertainty.upper.numerator) >= 0n),
         'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
     }

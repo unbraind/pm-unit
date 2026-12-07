@@ -6,28 +6,32 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#56","github_author:unbraind"
 created_at: "2026-12-02T08:25:12Z"
-updated_at: "2026-12-07T10:53:04.050Z"
+updated_at: "2026-12-07T11:58:28.857Z"
 author: pm-github
-comments[5]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-07T10:33:01.497Z",codex-sol,"Read all 13 deferred threads and their replies. Start with denominator interval safety and symmetric mapping read-back. Verify API, CLI, release controls and offline setup against the current main and reusable workflow pin. Keep historical replay and unmapped comparisons compatible."
   "2026-12-07T10:39:08.975Z",codex-sol,"All 13 findings still apply. The test-side verification of completion and replacement-pin publisher allowlist are package-owned. The live publisher action condition is unchanged in the active pm-ops pin, v2026.12.06, and upstream main. Track the cross-repo runtime gate and eventual removal of the pin exception in pm-unit-publish-action-gate."
   "2026-12-07T10:42:17.084Z",codex-sol,"Revert proofs: all 14 isolated changes failed their named regression with exit 1. Domain: remove denominator-interval refusal, read-back preview, or pre-lookup operator refusal; restore original remedy or help. Workflow and docs: restore the old checkout rule; remove publisher directory, publisher body, empty-discovery action, verify completion, replacement-pin strict gate, artifact name, or open queued action checks; restore the original offline docs. The packed host rendered the mapped and unmapped help examples. PM-linked typecheck, domain tests (22), exact-pin workflow tests (61), and lint passed. Initial changelog check observed expected tracker-state and dependency-link drift; regenerate after release."
   "2026-12-07T10:49:57.363Z",codex-sol,"The first pushed head passed Node 22, CodeQL, and all four measured coverage counters in the Node 26 release gate. Node 26 then stopped at a stale textual revert target for native across-window flag registration. Preserve that unchanged registration and move the older mapping, preflight, publisher, and adapter mutants to the new assertion sites. Check every existing static target and exercise the existing mutations in the affected domain and workflow suites."
   "2026-12-07T10:53:01.583Z",codex-sol,"All 153 existing static mutation targets match, and all 93 existing mutants against the affected domain and release workflow files failed behaviorally in disposable copies. All 15 isolated issue regressions fail on revert. Narrowed the reviewed null replay exception to scaled denominator points representable by the legacy precision policy. Version 4 upgrades still read valid legacy fixtures, but a wide zero-spanning denominator with internally consistent receipts now fails read-back. The active reusable workflow publisher still needs the upstream gate tracked in pm-unit-publish-action-gate."
-files[7]{path,scope}:
+  "2026-12-07T11:55:25.091Z",codex-sol,"Continuation for PRRT_kwDOVk5Fqc7Am3d0 only. Reproduce the historical version-4 null derivation using the merge-base writer and retain its synthetic owner as a fixture. Allow replay of the exact stored null result while keeping the point-zero, integrity, and new-write interval checks. The upstream publisher item is unchanged."
+  "2026-12-07T11:58:25.513Z",codex-sol,"PRRT_kwDOVk5Fqc7Am3d0: unmodified merge-base a4c86348fa7ea9b4f2072bbadfb369e3266a314a wrote and read the synthetic version-4 fixture test/fixtures/null-division-v4.json (SHA-256 f963a5bce7660c1d298cb17263c6cb433ee55a4136f3d5ba281f8d2dc7156874). Current SDK reads the exact old owner and its unrelated observation without a revision or history change, and refuses a forged null result even when its receipt hashes are updated. The same operands on a new write are refused with divide_by_zero without adding history. Isolated revert proofs both exited 1: restoring the wide-point replay exclusion failed the historical read with invalid_record; restoring the old write interval policy failed the new-write regression with Missing expected rejection."
+files[8]{path,scope}:
   src/api.ts,project
   src/commands.ts,project
   src/kernel.ts,project
   test/domain.test.ts,project
+  test/fixtures/null-division-v4.json,project
   test/fixtures/release-publication.yml,project
   test/release-workflow.test.ts,project
   test/revert.acceptance.ts,project
-tests[5]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+tests[6]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   npm run typecheck,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
   node --test --test-concurrency=1 test/domain.test.ts,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
   env GITHUB_ACTIONS=true node --test --test-concurrency=1 test/release-workflow.test.ts,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
   npm run lint,project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
   "npm run changelog:check",project,codex-sol,"2026-12-07T10:40:11.712Z",local_mutation,fix/deferred-review-56-1207
+  "npm run typecheck && node --test --test-concurrency=1 test/domain.test.ts && npm run lint && npm run changelog:check",project,codex-sol,"2026-12-07T11:57:51.025Z",local_mutation,fix/deferred-review-56-1207
 docs[1]{path,scope}:
   docs/release-caller-rollout.md,project
 github_close_reason: ""
