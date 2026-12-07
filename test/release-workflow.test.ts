@@ -324,11 +324,12 @@ function releaseStepContract({ name: _name, ...step }: ReleaseStep): Omit<Releas
 /** Preserve the verified checkout and execute the handoff that supplies publication inputs. */
 function assertPublisherInputs(steps: ReleaseStep[], merged: number, shell: string | undefined, commit: string, defaultDirectory?: string): void {
   const publish = steps.findIndex(step => step.id === 'publish');
-  assert.ok(publish > merged, 'Publisher must follow the verified merged checkout');
+  assert.ok(publish >= 0, 'Release must include a publisher');
   const publisher = steps[publish];
   // Match the reviewed sequence and execution fields, not a blacklist of Git commands.
   assert.deepEqual(steps.slice(merged + 1, publish).map(releaseStepContract), releasePreflight.map(releaseStepContract),
-    'Only the reviewed package-input and OIDC preflight may run between verified checkout and publisher');
+    publish > merged ? 'Only the reviewed package-input and OIDC preflight may run between verified checkout and publisher'
+      : 'Publisher must follow the verified merged checkout');
   assertWorkspaceStep(releasePreflight[0], defaultDirectory, 'Package-input preflight');
   assertWorkflowShell(publisher, shell);
   assert.equal(publisher['working-directory'], projectDirectory, 'Publisher must run in the validated npm project directory');

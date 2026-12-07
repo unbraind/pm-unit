@@ -191,8 +191,9 @@ export function evaluate(state: QuantitySet, ast: Expression, legacy?: { fits: b
   if (ast.op === 'divide' && valueRight !== null) {
     insist(valueRight[0] !== 0n, 'divide_by_zero', 'The denominator witness is zero', 'Record a nonzero denominator witness');
     // Unit scales and rational denominators are positive, so zero inclusion is scale-independent.
-    // Older readers skipped this check when replaying a null result.
-    if (right.uncertainty && (left.value !== null || !replay)) {
+    // Before wide intermediates were supported, a null result could skip the interval check
+    // only when the scaled denominator point fit the legacy precision limit.
+    if (right.uncertainty && (left.value !== null || !replay || !fits(reduced(...valueRight)))) {
       insist(!(BigInt(right.uncertainty.lower.numerator) <= 0n && BigInt(right.uncertainty.upper.numerator) >= 0n),
         'divide_by_zero', 'Denominator interval contains zero', 'Record a denominator interval excluding zero');
     }

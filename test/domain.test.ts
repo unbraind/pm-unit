@@ -397,11 +397,22 @@ test('unknown division checks a known denominator interval before preview and wr
   const denominator = historical.observations.find(row => row.quantity_id === 'safe')!;
   denominator.uncertainty!.lower = zero;
   const operation = historical.operations.find(row => row.operation_id === safe.operation_id)!;
-  operation.result.digest = digest(denominator);
-  operation.result_digest = digest(operation.result);
-  historical.derivations[0].operands[1].digest = operation.result.digest;
+  /** Keep restored receipt digests consistent with the updated observation. */
+  function restoreDenominatorReceipt() {
+    operation.result.digest = digest(denominator);
+    operation.result_digest = digest(operation.result);
+    historical.derivations[0].operands[1].digest = operation.result.digest;
+  }
+  restoreDenominatorReceipt();
   assert.deepEqual(readState(historical), historical);
   assert.throws(() => evaluateQuantityExpression(historical, safeExpression), hasCode('divide_by_zero'));
+  historical.version = 4;
+  historical.precision_policy = 'final-bounds-v1';
+  assert.deepEqual(readState(historical), historical, 'Upgraded owners can still contain legacy null derivations');
+  denominator.value = tiny;
+  restoreDenominatorReceipt();
+  assert.equal(QuantitySetSchema.safeParse(historical).success, true);
+  assert.throws(() => readState(historical), hasCode('invalid_record'), 'A zero-spanning interval with a wide scaled point is not a legacy replay');
 });
 
 test('mapping admission previews each authorized subtraction before writing', async t => {
