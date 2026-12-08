@@ -8,13 +8,9 @@ import type { Host } from './host.ts';
 import { insist, refusal, UnitRefusal } from './errors.ts';
 import { envelope, fitEnvelope, refusalEnvelope, renderOutput } from './output.ts';
 import type { UnitData } from './output.ts';
+import { DEFAULT_UNIT_SETTINGS, integer, validateUnitSettings } from './settings.ts';
 /** Refuse empty, repeated or non-scalar CLI guards before dispatch. */
 function scalar(value: unknown): string { insist(typeof value === 'string' && value.trim().length > 0, 'invalid_input', 'A required scalar option is missing'); return value; }
-/** Validate native output controls without rounding or accepting trailing garbage. */
-function integer(value: unknown, fallback: number): number {
-  if (value === undefined) return fallback;
-  insist((typeof value === 'string' || typeof value === 'number') && /^\d+$/.test(String(value)) && Number.isSafeInteger(Number(value)) && Number(value) > 0, 'invalid_input', 'Output control must be a positive integer'); return Number(value);
-}
 /** Bounded fatal UTF-8 JSON ingestion from inline input or stdin, never a side file. */
 export async function inputJson(value: unknown, source: AsyncIterable<Uint8Array> = process.stdin): Promise<Record<string, unknown>> {
   let text = scalar(value);
@@ -35,13 +31,12 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
     insist(persisted === undefined || persisted.type === 'object', 'invalid_record', 'unit_state has an incompatible schema');
     const host: Host = { client: persisted ? persistedSchemaPort(ctx.sdk.client) : ctx.sdk.client, fitOutputEnvelope: ctx.sdk.fitOutputEnvelope, capabilities: directoryCapabilities(), normalizeId: async id => normalizeItemId(id, (await readSettings(ctx.pm_root)).id_prefix) };
     const settings = (await ctx.sdk.readSettingsSection('unit')).value;
-    insist(settings === undefined || (settings !== null && typeof settings === 'object' && !Array.isArray(settings) && Object.keys(settings).every(key => key === 'output_budget')), 'invalid_record', 'Unsupported package settings');
-    const policy = settings as { output_budget?: unknown } | undefined; const flags = ctx.options;
+    const flags = ctx.options;
     insist(ctx.global.outputInclude === undefined && ctx.global.outputSession === undefined && ctx.global.outputRowContract === undefined, 'invalid_input', 'Generic projection would omit quantity witnesses', 'Use --quantity and --output-limit');
     insist(flags.budget === undefined || ctx.global.outputBudget === undefined, 'invalid_input', 'Choose one budget transport');
     const requestedBudget = flags.budget === undefined ? ctx.global.outputBudget : flags.budget;
-    const budget = requestedBudget === 'unbounded' ? 8192 : requestedBudget !== undefined ? integer(requestedBudget, 1600) : integer(policy?.output_budget, 1600);
-    insist(requestedBudget !== undefined || budget <= 8192, 'invalid_input', 'Stored output budget exceeds the 8192 token ceiling');
+    const policy = validateUnitSettings(settings, requestedBudget === undefined);
+    const budget = requestedBudget === 'unbounded' ? 8192 : integer(requestedBudget, policy.output_budget);
     insist(command === 'packet' || (ctx.global.outputCursor === undefined && ctx.global.outputLimit === undefined), 'invalid_input', 'Pagination applies only to unit packet');
     insist(flags.cursor === undefined || ctx.global.outputCursor === undefined, 'invalid_input', 'Choose one continuation transport', 'Use --cursor for the package cursor; native producer continuation remains upstream work');
     insist(flags.limit === undefined || ctx.global.outputLimit === undefined, 'invalid_input', 'Choose one limit transport', 'Use --limit or --output-limit, not both');
@@ -59,7 +54,7 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
     else if (command === 'explain') data = await explainQuantity(host, { id, quantity: scalar(flags.quantity) });
     else { insist(command === 'packet', 'invalid_input', 'Unknown unit command'); data = await quantityPacket(host, { id, quantity: flags.quantity === undefined ? undefined : scalar(flags.quantity), limit: integer(ctx.global.outputLimit ?? flags.limit, 20), cursor: flags.cursor === undefined ? ctx.global.outputCursor : scalar(flags.cursor) }); }
     return fitEnvelope(host, envelope(data), budget);
-  } catch (error) { return fitEnvelope({ fitOutputEnvelope: ctx.sdk?.fitOutputEnvelope }, refusalEnvelope(refusal(error)), 1600); }
+  } catch (error) { return fitEnvelope({ fitOutputEnvelope: ctx.sdk?.fitOutputEnvelope }, refusalEnvelope(refusal(error)), DEFAULT_UNIT_SETTINGS.output_budget); }
 }
 /** Register native schema, scoped renderers and commands without durable activation writes. */
 export function register(api: ExtensionApi): void {
