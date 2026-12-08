@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Address the deferred Minor review findings on semantic mappings, kernel refusals and release workflow tests ([pm-unit-github-2c5788c54ae6-56](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-56.toon))
 - Native harness expects a read-output budget on unit create and blocks the host upgrade ([pm-unit-github-2c5788c54ae6-52](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-52.toon))
 - Unmet spec criteria: domain declarations, provider conformance, and daily OIDC publication ([pm-unit-github-2c5788c54ae6-40](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-40.toon))
 - Generated issue sync flips the existing changelog heading and fails its own gate ([pm-unit-github-2c5788c54ae6-36](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-36.toon))
@@ -28,11 +29,13 @@
 
 ### Closed
 
+- Closed: Daily gated issue sync is failing ([pm-unit-github-2c5788c54ae6-63](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-63.toon))
 - Closed: Valid 80-digit quantities fail identity conversion and self-comparison due to intermediate overflow ([pm-unit-github-2c5788c54ae6-6](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-6.toon))
 
 ### Dependencies
 
-- Bump the pm-toolchain group across 1 directory with 3 updates
+- Bump @unbrained/pm-cli ([#68](https://github.com/unbraind/pm-unit/pull/68))
+- Bump the pm-toolchain group across 1 directory with 3 updates ([#64](https://github.com/unbraind/pm-unit/pull/64))
 - Bump the dependencies group with 3 updates ([#65](https://github.com/unbraind/pm-unit/pull/65))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml from 2026.11.25 to 2026.11.29 in the pm-github-workflows group ([#61](https://github.com/unbraind/pm-unit/pull/61))
 - Bump pm-changelog from 2026.11.27 to 2026.11.30 in the pm-toolchain group ([#60](https://github.com/unbraind/pm-unit/pull/60))

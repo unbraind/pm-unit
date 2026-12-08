@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { fitOutputEnvelope, OutputEnvelopeFitError } from '@unbrained/pm-cli/sdk';
+import { createExtensionCommandSdk, fitOutputEnvelope, OutputEnvelopeFitError } from '@unbrained/pm-cli/sdk';
 import { PmClient } from '@unbrained/pm-cli/sdk/core';
 import { createQuantitySet, recordQuantity, compareQuantities, deriveQuantity, readQuantitySet, quantityPacket, envelope, fitEnvelope, UnitRefusal, digest } from '../dist/index.js';
 import { explanation } from '../dist/src/api.js';
@@ -29,14 +29,11 @@ test('native persisted schema adapters preserve undefined option validation and 
   await assert.rejects(createQuantitySet(host, { ...birth, id: 'corpus-new' }), hasCode('invalid_record'));
 });
 
-test('settings and invalid CLI dispatch are validated without writes', async t => {
-  const { native, pmRoot, birth, host } = await fixture(t);
-  /** Real SDK context with injected host-owned settings policy. */
-  const ctx = (policy: unknown): CommandHandlerContext => ({ command: 'unit packet', args: [birth.id], options: {}, global: {}, pm_root: pmRoot, sdk: { client: native, fitOutputEnvelope, readSettingsSection: async () => ({ value: policy }) } } as unknown as CommandHandlerContext);
-  const unknown = await runCommand('unknown', ctx(undefined)) as { refusal: { code: string } }; assert.equal(unknown.refusal.code, 'invalid_input');
-  for (const policy of [null, [], { unsupported: true }, { output_budget: 0 }]) assert.equal((await runCommand('packet', ctx(policy)) as { ok: boolean }).ok, false);
-  assert.equal((await runCommand('packet', ctx({ output_budget: 1600 })) as { ok: boolean }).ok, true);
-  assert.equal((await host.settings!()), undefined);
+test('invalid CLI dispatch is refused', async t => {
+  const { native, pmRoot, birth } = await fixture(t);
+  const context = { command: 'unit packet', args: [birth.id], options: {}, global: {}, pm_root: pmRoot, sdk: createExtensionCommandSdk(pmRoot, native) } satisfies CommandHandlerContext;
+  const unknown = await runCommand('unknown', context) as { refusal: { code: string } };
+  assert.equal(unknown.refusal.code, 'invalid_input');
 });
 
 test('serialized fitter capability failures remain bounded typed refusals', async t => {

@@ -1,7 +1,8 @@
 import { PmClient, normalizeItemId } from '@unbrained/pm-cli/sdk/core';
-import { readSettings, fitOutputEnvelope } from '@unbrained/pm-cli/sdk';
+import { readSettings, readSettingsSection, fitOutputEnvelope } from '@unbrained/pm-cli/sdk';
 import type { QuantitySet } from './schema.ts';
 import { insist } from './errors.ts';
+import { DEFAULT_UNIT_SETTINGS, validateUnitSettings } from './settings.ts';
 
 /** Host-owned capability evidence; method presence alone is insufficient. */
 export interface Host {
@@ -47,7 +48,7 @@ export function createDirectoryHost(pmRoot: string, author: string): Host {
     /** Normalize owner identities using the backend SDK prefix policy. */
     normalizeId: async id => normalizeItemId(id, (await readSettings(pmRoot)).id_prefix),
     /** Read package-owned policy without changing native tracker settings. */
-    settings: async () => (await readSettings(pmRoot) as unknown as Record<string, unknown>).unit,
+    settings: async () => (await readSettingsSection(pmRoot, 'unit', { validate: validateUnitSettings, defaultValue: DEFAULT_UNIT_SETTINGS })).value,
     /** Register missing native schema only for explicit creation; never replace peer definitions. */
     prepareCreate: async () => {
       const fields = await client.schemaListFields(); const existing = fields.fields.find(field => field.key === 'unit_state');

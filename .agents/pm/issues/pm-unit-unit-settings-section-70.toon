@@ -1,0 +1,29 @@
+id: pm-unit-unit-settings-section-70
+title: Directory adapter reads unit settings from normalized core settings
+description: Use the pinned SDK to read and validate the package section in a plain directory tracker.
+type: Issue
+status: open
+priority: 2
+tags[1]: "gh:unbraind/pm-unit#70"
+created_at: "2026-12-08T22:57:55.519Z"
+updated_at: "2026-12-08T23:01:38.737Z"
+author: codex-sol
+comments[4]{created_at,author,text}:
+  "2026-12-08T22:58:27.251Z",codex-sol,"Reproduced on unmodified origin/main 377a0b5 with SDK 2026.12.5. After npm run build, node --test --test-concurrency=2 test/settings.test.ts failed 1/1 on a fresh non-Git tracker: the directory callback returned undefined for a stored output_budget of 2400. Preserve command flag precedence while sharing section validation and defaults."
+  "2026-12-08T22:59:36.137Z",codex-sol,"The directory reader uses readSettingsSection with the shared unit policy and a concrete default. The command adapter keeps reading through the host-bound SDK and applies the same package validator. Explicit command budgets still override the stored value, but never excuse an invalid section shape."
+  "2026-12-08T23:01:27.135Z",codex-sol,"Behavioral revert proof: rebuilt a disposable copy with only src/host.ts restored from origin/main. node --test --test-concurrency=2 --test-name-pattern=\"directory host reads a stored unit section\" test/settings.test.ts failed 1/1 with actual undefined instead of the stored output_budget of 2400. The fixed worktree was not altered."
+  "2026-12-08T23:01:36.810Z",codex-sol,"With the fix intact, the linked node command passed 20/20 via the pinned pm test runner (no skips). It covers stored, absent, empty, legacy numeric string and malformed sections in real non-Git SDK trackers, plus explicit command budget precedence. npm run typecheck and npm run lint passed. The full suite is reserved for pull-request CI."
+files[6]{path,scope}:
+  src/commands.ts,project
+  src/host.ts,project
+  src/settings.ts,project
+  test/contracts.test.ts,project
+  test/edge.test.ts,project
+  test/settings.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/settings.test.ts test/edge.test.ts test/contracts.test.ts,project,codex-sol,"2026-12-08T22:59:42.035Z",local_mutation,fix/unit-settings-section-70
+docs[1]{path,scope}:
+  README.md,project
+github_number: 70
+github_url: "https://github.com/unbraind/pm-unit/issues/70"
+body: ""

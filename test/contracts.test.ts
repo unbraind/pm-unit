@@ -170,7 +170,7 @@ test('real native schema collisions and unsupported capabilities fail without ad
   await assert.rejects(createQuantitySet({ ...host, capabilities: { ...host.capabilities, create_if_absent: false } }, birth), hasCode('backend_unsupported'));
   await native.create({ id: 'corpus-peer', title: 'Peer task', type: 'Task' }); await assert.rejects(readQuantitySet(host, 'corpus-peer'), hasCode('invalid_record'));
   await assert.rejects(createQuantitySet(host, { ...birth, id: 'corpus-peer' }), hasCode('invalid_record'));
-  assert.equal(await host.settings!(), undefined);
+  assert.deepEqual(await host.settings!(), { output_budget: 1600 });
   const port = persistedSchemaPort(new PmClient({ pmRoot, noExtensions: true }));
   await port.update(birth.id, { description: 'Peer field preserved' });
   await assert.rejects(port.update(birth.id, { field: ['other=x'] }), hasCode('invalid_input'));
