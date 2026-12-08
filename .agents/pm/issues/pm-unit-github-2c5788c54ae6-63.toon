@@ -1,21 +1,24 @@
 id: pm-unit-github-2c5788c54ae6-63
 title: Daily gated issue sync is failing
-description: "GH issue #63: https://github.com/unbraind/pm-unit/issues/63 · author @github-actions[bot] · created 2026-12-06T12:08:24Z · updated 2026-12-06T12:08:59Z"
+description: "GH issue #63: https://github.com/unbraind/pm-unit/issues/63 · author @github-actions[bot] · state reason completed · created 2026-12-06T12:08:24Z · updated 2026-12-07T13:44:45Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#63","github_author:github-actions[bot]"
 created_at: "2026-12-06T12:08:24Z"
-updated_at: "2026-12-07T13:44:09.934Z"
+updated_at: "2026-12-08T14:37:39.368Z"
+closed_at: "2026-12-07T13:44:45Z"
+completed_at: "2026-12-07T13:44:45Z"
 author: pm-github
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-07T13:44:45Z"
+github_close_reason: "Closed on GitHub as completed on 2026-12-07T13:44:45Z"
+github_closed_at: "2026-12-07T13:44:45Z"
 github_created_at: "2026-12-06T12:08:24Z"
 github_link_only: false
 github_number: 63
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-06T12:08:59Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-07T13:44:45Z"
 github_url: "https://github.com/unbraind/pm-unit/issues/63"
 body: "<!-- pm-github-sync-status -->\n\npm CLI 2026.11.30 is newer than the newest host this pm-github release was tested with (2026.11.22); continuing. If the apply step fails, move the workflow pin to a newer pm-github release.\n\nFailing step: Check caller changelog policy\nRun URL: https://github.com/unbraind/pm-unit/actions/runs/47647496715/attempts/1\nRules: none\n\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-06T12:08:59Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-unit#42 - Let the gated sync's failure alert open its tracking issue [merged]\n> unbraind/pm-unit#51 - Keep the issue sync changelog aligned with its gate [merged]\n> unbraind/pm-unit#41 - Pin pm-github 2026.11.25 so the gated sync works with the installed pm CLI again [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
