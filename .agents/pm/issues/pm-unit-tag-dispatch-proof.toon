@@ -6,21 +6,27 @@ status: open
 priority: 2
 tags[3]: "gh:unbraind/pm-unit#79",release,tests
 created_at: "2026-12-11T21:07:48.719Z"
-updated_at: "2026-12-11T21:14:23.744Z"
+updated_at: "2026-12-11T21:49:31.595Z"
 author: codex-agent
-comments[4]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-11T21:07:55.540Z",codex-agent,Reproduced the exact CI failure on pull request 76 with both canonical Git tags preloaded and the original npm lock. The reusable workflow pin changed from v2026.11.27 to v2026.12.07. Maintain exact guards for approved main and explicitly test the guarded bot dispatch path and pinned handoff.
   "2026-12-11T21:14:14.840Z",codex-agent,"Main lock proof passed all 62 tests with the v2026.11.27 reusable workflow Git objects and CLI 2026.12.8, pm-changelog 2026.12.7 and pm-ops 2026.12.7. The test executed the exact workflow planner and adapter probe/verify for e5c9fd92c1877e70a66f8c61eee467f825cce475."
   "2026-12-11T21:14:17.197Z",codex-agent,"Pull request 76 proof passed all 62 tests with a disposable npm install of CLI 2026.12.7, pm-changelog 2026.12.5 and pm-ops 2026.12.6 and the proposed v2026.12.07 workflow at 9d0be8d622209aa8416cddfa8cf2dac319da5f01. Keeping the original test on that exact head rejects the bot tag dispatch at the reconciliation guard, before loading the pinned adapter. On the fixed version, the real adapter refuses a diverged main, modified archive members and an unrelated trigger and still checks exact queued and failed contexts."
   "2026-12-11T21:14:19.306Z",codex-agent,"Typecheck including test compilation, lint, duplication (0%), docstrings (106 declarations), changelog check and release attestation passed. Full suite and coverage run in CI."
-files[2]{path,scope}:
+  "2026-12-11T21:26:07.927Z",codex-agent,"On pull request 80 head f516992, the Node 26 log and local attestation run both show that publish attestation passes. The later behavioral revert gate fails when matching the retired planner assignment. Compared all workflow mutation patterns with main and found three targets changed from one match to zero: planner substitution, reconciliation admission and the release decision guard."
+  "2026-12-11T21:40:17.363Z",codex-agent,"Reproduced the exact stale matcher error locally with npm run test:revert -- --domains-only. The three replacements now each match one line and retain their original expected behavioral failure. On the main lock, release attestation and all 62 release workflow tests passed, and npm run test:revert observed 156 expected failures and passed the unchanged controls. The Dependabot toolchain has passed attestation and all 62 release workflow tests; its complete revert acceptance is running."
+  "2026-12-11T21:49:28.389Z",codex-agent,"Both toolchains passed npm run test:revert on Node 26.13.0 with 156 expected behavioral failures and passing unchanged controls. Each of the three repaired patterns matched one statement and its mutation failed the intended test. The locked toolchain executed reusable workflow v2026.11.27; the disposable Dependabot toolchain executed v2026.12.07. Online release attestation and all 62 workflow tests passed on each. Typecheck, lint, duplication and docstrings passed."
+files[3]{path,scope}:
   test/fixtures/release-publication-tag-dispatch.yml,project
   test/release-workflow.test.ts,project
-tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  test/revert.acceptance.ts,project
+tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/release-workflow.test.ts,project,codex-agent,"2026-12-11T21:13:04.094Z",local_mutation,fix/reconciliation-contract-1211
-docs[2]{path,scope}:
+  "npm run test:revert",project,codex-agent,"2026-12-11T21:26:51.662Z",local_mutation,fix/reconciliation-contract-1211
+docs[3]{path,scope}:
   docs/release-caller-rollout.md,project
   "https://github.com/unbraind/pm-unit/issues/79",project
+  "https://github.com/unbraind/pm-unit/pull/80#discussion_r4894103193",project
 github_number: 79
 github_url: "https://github.com/unbraind/pm-unit/issues/79"
 body: ""
