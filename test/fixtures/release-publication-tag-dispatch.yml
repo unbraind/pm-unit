@@ -1,0 +1,257 @@
+# Reviewed publication commands from unbraind/pm-ops v2026.12.07 (9d0be8d622209aa8416cddfa8cf2dac319da5f01).
+- name: Validate package inputs
+  shell: bash
+  run: |
+    set -euo pipefail
+    [[ -n "$NPM_PROJECT_DIR" && "$NPM_PROJECT_DIR" != /* && "$NPM_PROJECT_DIR" != *[$'\r\n:']* ]] || exit 1
+    case "/$NPM_PROJECT_DIR/" in */../*) exit 1 ;; esac
+    project="$(realpath -e -- "$GITHUB_WORKSPACE/$NPM_PROJECT_DIR")"
+    [[ "$project" == "$GITHUB_WORKSPACE" || "$project" == "$GITHUB_WORKSPACE/"* ]] || exit 1
+    [[ "$project" != *[$'\r\n:']* ]] || exit 1
+    if [[ "$IS_RUST" == true ]]; then
+      [[ -f "$project/Cargo.toml" ]]
+    else
+      [[ -f "$project/package.json" ]]
+      [[ -n "$VERIFY_SCRIPT" && -n "$CHANGELOG_SCRIPT" && -n "$CHANGELOG_CHECK_SCRIPT" && -n "$NOTES_SCRIPT" ]]
+    fi
+    for script in "$PREPARE_SCRIPT" "$BUILD_SCRIPT" "$VERIFY_SCRIPT" "$CHANGELOG_SCRIPT" "$CHANGELOG_CHECK_SCRIPT" "$NOTES_SCRIPT" "$PUBLISH_SCRIPT" "$POST_RELEASE_SCRIPT" "$BUNX_SCRIPT"; do
+      [[ -z "$script" || "$script" =~ ^[a-zA-Z0-9_][a-zA-Z0-9_.:-]*$ ]] || { echo '::error::Hooks must be npm script names.'; exit 1; }
+    done
+    printf 'NPM_PROJECT_PATH=%s\n' "$project" >> "$GITHUB_ENV"
+- name: Check prepared heading day before publication
+  if: steps.continue.outputs.action == 'publish' && !inputs.rust
+  shell: bash
+  env:
+    RELEASE_NPM_SCRIPT_SHELL: ${{ inputs.npm-script-shell }}
+    PREPARED_NPM_LIFECYCLE: ${{ steps.continue.outputs.npmLifecycle }}
+    PREPARED_NPM_LIFECYCLE_CONFIGURED: ${{ steps.continue.outputs.npmLifecycleConfigured }}
+    PREPARED_NPM_LIFECYCLE_EVIDENCE: ${{ steps.continue.outputs.npmLifecycleEvidence }}
+  run: node "$CONTINUATION_SCRIPT" heading-date
+- name: Verify npm will accept this workflow's OIDC identity
+  if: steps.continue.outputs.action == 'publish' && inputs.npm-publish
+  shell: bash
+  env:
+    CALLER_WORKFLOW: ${{ github.workflow_ref }}
+  run: |
+    set -euo pipefail
+    pkg_name="$(node -p "require('./package.json').name")"
+    # A scoped npm name has only one separator.
+    case "${pkg_name}" in
+      */*/*)
+        echo "::error::The npm package name contains more than one slash. Check package.json."
+        exit 1
+        ;;
+    esac
+    pkg_path="$(PKG="${pkg_name}" node -p "process.env.PKG.replace('/', '%2f')")"
+    request_url="${ACTIONS_ID_TOKEN_REQUEST_URL:-}"
+    request_token="${ACTIONS_ID_TOKEN_REQUEST_TOKEN:-}"
+    if [ -z "${request_url}" ] || [ -z "${request_token}" ]; then
+      echo "::error::GitHub exposed no OIDC token endpoint to this job. The release job needs 'id-token: write'."
+      exit 1
+    fi
+    if ! id_token_body="$(curl -sS --max-time 30 -H "Authorization: bearer ${request_token}" \
+      "${request_url}&audience=npm:registry.npmjs.org")"; then
+      echo "::error::Could not reach GitHub's OIDC token endpoint. Retry reconciliation when the endpoint is reachable."
+      exit 1
+    fi
+    id_token="$(printf '%s' "${id_token_body}" | node -p "JSON.parse(require('node:fs').readFileSync(0,'utf8')).value" 2>/dev/null)" || id_token=""
+    if [ -z "${id_token}" ] || [ "${id_token}" = "undefined" ]; then
+      echo "::error::GitHub would not mint an OIDC id-token. The release job needs 'id-token: write'."
+      exit 1
+    fi
+    response="$(mktemp)"
+    trap 'rm -f "${response}"' EXIT
+    if ! status="$(curl -sS --max-time 30 -o "${response}" -w '%{http_code}' \
+      -X POST "https://registry.npmjs.org/-/npm/v1/oidc/token/exchange/package/${pkg_path}" \
+      -H "Content-Type: application/json" \
+      -H "Authorization: Bearer ${id_token}")"; then
+      status="000"
+    fi
+    [ -n "${status}" ] || status="000"
+    if [ "${status}" -ge 200 ] && [ "${status}" -lt 300 ]; then
+      echo "npm accepted this workflow's identity for ${pkg_name}."
+      echo "Note: this verifies identity, not the allowed action. The trusted publisher must have 'npm publish' selected."
+      exit 0
+    fi
+    if [ "${status}" = "404" ]; then
+      echo "::error::npm OIDC token exchange refused this workflow's identity for ${pkg_name} (HTTP 404). The exchange must succeed before publication can proceed."
+      # Disable curl config and keep the public response in the temporary file.
+      if ! public_status="$(curl -q -sS --max-time 30 --globoff -o "${response}" -w '%{http_code}' \
+        -- "https://registry.npmjs.org/${pkg_path}")" || [ -z "${public_status}" ]; then
+        public_status="000"
+      fi
+      case "${public_status}" in
+        200)
+          public_result="$(PKG="${pkg_name}" node - "${response}" 2>/dev/null <<'NODE'
+    const { readFileSync } = require('node:fs');
+    const metadata = JSON.parse(readFileSync(process.argv[2], 'utf8'));
+    /** Distinguish JSON objects from arrays and other values. */
+    const isRecord = value => value !== null && typeof value === 'object' && !Array.isArray(value);
+    if (!isRecord(metadata) || metadata.name !== process.env.PKG) process.exit(1);
+    const versions = isRecord(metadata.versions) ? Object.entries(metadata.versions) : null;
+    const unpublished = metadata.time?.unpublished;
+    if (unpublished !== undefined) {
+      if (typeof unpublished?.time !== 'string' || !Number.isFinite(Date.parse(unpublished.time)) ||
+          (metadata.versions !== undefined && versions?.length !== 0)) process.exit(1);
+      console.log('unpublished');
+    } else if (versions?.some(([version, manifest]) =>
+      version && manifest?.name === metadata.name && manifest.version === version &&
+      typeof manifest.dist?.tarball === 'string' && URL.canParse(manifest.dist.tarball) &&
+      ['http:', 'https:'].includes(new URL(manifest.dist.tarball).protocol))) {
+      console.log('public');
+    } else {
+      process.exit(1);
+    }
+    NODE
+          )" || public_result="inconclusive"
+          case "${public_result}" in
+            public)
+              echo "::error::Public npm metadata lookup returned HTTP 200 for ${pkg_name}. The package is public."
+              ;;
+            unpublished)
+              echo "::error::Public npm metadata lookup returned HTTP 200 for ${pkg_name}. The package was unpublished. Check npm's unpublish policy before selecting a package name or version."
+              exit 1
+              ;;
+            *)
+              echo "::error::Public npm metadata lookup was inconclusive (HTTP 200 without matching publish evidence) for ${pkg_name}. Retry the public lookup."
+              exit 1
+              ;;
+          esac
+          ;;
+        404)
+          echo "::error::Public npm metadata lookup returned HTTP 404 for ${pkg_name}. Confirm the package name and visibility. For a new package, arrange its first public publish before configuring trusted publishing."
+          exit 1
+          ;;
+        *)
+          lookup_result="HTTP ${public_status}"
+          [ "${public_status}" != "000" ] || lookup_result="no HTTP result"
+          echo "::error::Public npm metadata lookup was inconclusive (${lookup_result}) for ${pkg_name}. Retry the public lookup when the registry is reachable."
+          exit 1
+          ;;
+      esac
+    else
+      reason="$(RESPONSE_FILE="${response}" node -p "try{JSON.parse(require('node:fs').readFileSync(process.env.RESPONSE_FILE,'utf8')).message||''}catch(e){''}")"
+      if [ "${status}" = "000" ] || [ "${status}" = "429" ] || [ "${status}" -ge 500 ]; then
+        echo "::error::Could not reach npm to verify this workflow's identity for ${pkg_name} (HTTP ${status}${reason:+: ${reason}})."
+        echo "::error::This is a registry or network failure, NOT a trusted-publisher problem. Retry when the registry is reachable."
+        exit 1
+      fi
+      echo "::error::npm refused this workflow's OIDC identity for ${pkg_name} (HTTP ${status}${reason:+: ${reason}})."
+      echo "::error::This preflight stopped before npm publication. Check the trusted publisher configuration, then retry."
+    fi
+    echo "::error::Verify or configure a trusted publisher on npmjs.com for ${pkg_name}: Settings -> Trusted Publisher -> GitHub Actions,"
+    caller_workflow="${CALLER_WORKFLOW#*/.github/workflows/}"
+    caller_workflow="${caller_workflow%@*}"
+    echo "::error::organization '${GITHUB_REPOSITORY%/*}', repository '${GITHUB_REPOSITORY#*/}', workflow '${caller_workflow}', no environment."
+    exit 1
+  working-directory: ${{ env.NPM_PROJECT_PATH }}
+- name: Publish npm package
+  id: publish
+  if: (steps.continue.outputs.action == 'publish' || steps.continue.outputs.action == 'recover') && inputs.npm-publish
+  shell: bash
+  env:
+    NPM_VERSION: ${{ needs.reconcile.outputs.version }}
+    EXPECTED_TAG: ${{ needs.reconcile.outputs.tag }}
+    PROVENANCE_SIGNER_WORKFLOW: ${{ steps.continue.outputs.signer_workflow }}
+  run: |
+    set -euo pipefail
+    globalconfig="$(npm config get globalconfig 2>/dev/null || true)"
+    for userconfig in "${NPM_CONFIG_USERCONFIG:-$HOME/.npmrc}" "${globalconfig}"; do
+    if [ -n "$userconfig" ] && [ -f "$userconfig" ]; then
+      sed -i'' -e '/_authToken/d' \
+        -e '/^[[:space:]]*_auth[[:space:]]*=/d' -e '/:_auth[[:space:]]*=/d' \
+        -e '/^[[:space:]]*username[[:space:]]*=/d' -e '/:username[[:space:]]*=/d' \
+        -e '/^[[:space:]]*_password[[:space:]]*=/d' -e '/:_password[[:space:]]*=/d' \
+        -e '/^[[:space:]]*certfile[[:space:]]*=/d' -e '/:certfile[[:space:]]*=/d' \
+        -e '/^[[:space:]]*keyfile[[:space:]]*=/d' -e '/:keyfile[[:space:]]*=/d' \
+        -e '/always-auth/d' "$userconfig"
+    fi
+    done
+    active_npm="$(npm --version)"
+    required_npm="11.5.1"
+    if [ "$(printf '%s\n%s\n' "$active_npm" "$required_npm" | sort -V | head -n 1)" != "$required_npm" ]; then
+      echo "::error::npm $active_npm resolved at publish time cannot exchange an OIDC token; $required_npm or newer is required."
+      exit 1
+    fi
+    pkg_name="$(node -p "require('./package.json').name")"
+    expected_integrity="sha512-$(openssl dgst -sha512 -binary "$RUNNER_TEMP/release-artifact/package.tgz" | base64 -w0)"
+    registry_version_is_attested() {
+      local metadata attest_url
+      metadata="$(npm view "${pkg_name}@${NPM_VERSION}" dist --prefer-online --json 2>/dev/null)" || return 2
+      [[ "$(jq -r '.integrity // empty' <<< "$metadata")" == "$expected_integrity" ]] || return 1
+      attest_url="$(jq -r '.attestations.url // empty' <<< "$metadata")"
+      [[ "$attest_url" == https://registry.npmjs.org/* ]] || return 1
+      curl --fail --silent --show-error --max-time 30 "$attest_url" | \
+        EXPECTED_INTEGRITY="$(jq -r '.integrity' <<< "$metadata")" EXPECTED_COMMIT="$(git rev-parse HEAD)" \
+        node "$PROVENANCE_SCRIPT"
+    }
+
+    registry_has_version() {
+      npm view "${pkg_name}@${NPM_VERSION}" version --prefer-online --json >/dev/null 2>&1
+    }
+    reconciled_attested() {
+      registry_has_version && registry_version_is_attested
+    }
+    max_attempts=3
+    refuse_unattested_or_fail() {
+      if registry_has_version; then
+        local attestation_status=0
+        registry_version_is_attested || attestation_status=$?
+        if (( attestation_status == 2 )); then
+          echo "::error::Could not read attestation metadata for ${pkg_name}@${NPM_VERSION}. This is a registry read failure, NOT proof that the artifact is unattested. Refusing to tag and release on unverified provenance; retry when the registry answers."
+          exit 1
+        fi
+        echo "::error::${pkg_name}@${NPM_VERSION} exists on the registry without matching commit and artifact provenance. This workflow only ever publishes with --provenance, so either that artifact did not come from this job, or its attestation never became visible. Refusing to tag and release around it; investigate before re-running."
+      else
+        echo "::error::npm did not confirm ${pkg_name}@${NPM_VERSION} is published after ${max_attempts} publish attempts and a 10-minute visibility window. The registry shows nothing at that coordinate right now: either the publish genuinely failed, or propagation outlasted the window. Refusing to downgrade supply-chain attestations; retry the release transaction."
+      fi
+      exit 1
+    }
+
+    if reconciled_attested; then
+      echo "::notice::${pkg_name}@${NPM_VERSION} already published and attested; skipping publish step."
+      exit 0
+    fi
+    publish_with_provenance() {
+      (
+        cd "$RUNNER_TEMP"
+        npm publish ./release-artifact/package.tgz --access public --provenance --ignore-scripts --registry=https://registry.npmjs.org
+      )
+    }
+    attempt=0
+    while (( attempt < max_attempts )); do
+      attempt=$(( attempt + 1 ))
+      # A failed journal write aborts before npm. Only the first call can admit publication.
+      if (( attempt == 1 )); then
+        node "$CONTINUATION_SCRIPT" attempt
+      else
+        node "$CONTINUATION_SCRIPT" retry-attempt
+      fi
+      if publish_with_provenance; then
+        echo "Publish accepted on attempt ${attempt}; verifying registry provenance."
+        break
+      fi
+      if reconciled_attested; then
+        echo "::notice::Version landed attested despite the reported error; treating as success."
+        exit 0
+      fi
+      if (( attempt < max_attempts )); then
+        echo "Publish attempt ${attempt}/${max_attempts} failed; sleeping 30s before retry..."
+        sleep 30
+      fi
+    done
+    reconcile_attempts=20
+    for reconcile_attempt in $(seq 1 "${reconcile_attempts}"); do
+      if reconciled_attested; then
+        echo "::notice::Version landed attested after the final reported error; treating as success."
+        exit 0
+      fi
+      echo "Not yet visible on the registry; re-reading in 30s (${reconcile_attempt}/${reconcile_attempts})..."
+      sleep 30
+    done
+    if reconciled_attested; then
+      echo "::notice::Version landed attested at the end of the 10-minute visibility window; treating as success."
+      exit 0
+    fi
+    refuse_unattested_or_fail
+  working-directory: ${{ env.NPM_PROJECT_PATH }}

@@ -117,7 +117,10 @@ const installRecordedTools = 'node "$CONTINUATION_SCRIPT" tools';
 const locateRecordedTools = 'set -euo pipefail\nmv "$GITHUB_WORKSPACE/.pm-ops-recorded-tools" "$RUNNER_TEMP/pm-ops-recorded-tools"\n'
   + 'printf \'RELEASE_TOOLS_ROOT=%s/pm-ops-recorded-tools\\n\' "$RUNNER_TEMP" >> "$GITHUB_ENV"';
 const approvedMain = "inputs.release-enabled && github.ref == 'refs/heads/main'";
-const canRelease = approvedMain + ' && contains(fromJSON(\'["publish","recover","complete"]\'), needs.reconcile.outputs.action)';
+const botTagDispatch = "(github.event_name == 'workflow_dispatch' && github.actor == 'github-actions[bot]' && !inputs.retire-unpublished && startsWith(github.ref, 'refs/tags/v'))";
+const actionableRelease = ' && contains(fromJSON(\'["publish","recover","complete"]\'), needs.reconcile.outputs.action)';
+const canRelease = approvedMain + actionableRelease;
+const tagDispatchPin = '9d0be8d622209aa8416cddfa8cf2dac319da5f01';
 const canPrepare = approvedMain + " && !inputs.reconcile-only && needs.reconcile.outputs.pending == 'false'";
 const canPublish = "(steps.continue.outputs.action == 'publish' || steps.continue.outputs.action == 'recover') && inputs.npm-publish";
 const legacyPublisherPin = 'e5c9fd92c1877e70a66f8c61eee467f825cce475';
@@ -126,6 +129,13 @@ const projectDirectory = '${{ env.NPM_PROJECT_PATH }}';
 const publicationContract = parseDocument(readFileSync('test/fixtures/release-publication.yml', 'utf8')).toJS() as ReleaseStep[];
 const releasePreflight = publicationContract.slice(0, -1);
 const publisherCommand = publicationContract.at(-1)!.run;
+const tagPublicationContract = parseDocument(readFileSync('test/fixtures/release-publication-tag-dispatch.yml', 'utf8')).toJS() as ReleaseStep[];
+const tagPublicationPreflight = tagPublicationContract.slice(0, -1);
+const tagPublisherCommand = tagPublicationContract.at(-1)!.run;
+const probeCommand = 'node "$CONTINUATION_SCRIPT" probe';
+const probeWithFailureDiagnostic = [probeCommand + ' || {',
+  '  echo "::error::Inspect the release PR receipt, preparation artifact and publication evidence. Correct the reported failure and retry reconciliation on main."',
+  '  exit 1', '}'].join('\n');
 const verifyReleaseCommand = 'node "$CONTINUATION_SCRIPT" verify';
 const mergedCheckoutCommand = 'git checkout --detach "$MERGED_SHA"';
 const mergedTreeGuard = '[[ "$(git rev-parse \'HEAD^{tree}\')" == "$VERIFIED_TREE" ]]';
@@ -188,9 +198,10 @@ function workflowCondition(condition: string | boolean | undefined): string | un
   return typeof condition === 'string' ? condition.trim().replace(/^\$\{\{\s*([\s\S]*?)\s*\}\}$/u, '$1').replace(/\s+/gu, ' ') : undefined;
 }
 
-/** Require the approved main condition to admit hourly reconciliation. */
-function assertReconciliationGuard(condition: WorkflowJob['if']): void {
-  assert.equal(workflowCondition(condition), approvedMain, 'Reconciliation must run on approved main even in hourly mode');
+/** Require approved hourly reconciliation and the exact bot-tag admission on the dispatch pin. */
+function assertReconciliationGuard(condition: WorkflowJob['if'], tagDispatch: boolean): void {
+  const expected = tagDispatch ? `((${approvedMain}) || ${botTagDispatch})` : approvedMain;
+  assert.equal(workflowCondition(condition), expected, 'Reconciliation must run on approved main even in hourly mode and admit only the pinned tag dispatch');
 }
 
 /** An explicit step shell takes precedence over the job and workflow defaults. */
@@ -225,7 +236,9 @@ function assertReleaseHandoff(workflow: ReusableWorkflow, probePath: string, com
   }
   assertPreparationHandoff(prepare);
   assert.deepEqual([release?.needs].flat(), ['reconcile'], 'Release must depend only on reconciliation');
-  assert.equal(workflowCondition(release?.if), canRelease, 'Release must admit publish, recover and complete on approved main');
+  const releaseGuard = commit === tagDispatchPin
+    ? `inputs.release-enabled && (github.ref == 'refs/heads/main' || ${botTagDispatch})${actionableRelease}` : canRelease;
+  assert.equal(workflowCondition(release?.if), releaseGuard, 'Release must admit publish, recover and complete on approved main and the pinned tag dispatch');
   assert.equal(release?.env?.CANDIDATE_RECEIPT, '${{ needs.reconcile.outputs.receipt }}', 'Release must bind CANDIDATE_RECEIPT to the reconciled receipt');
   const steps = release?.steps ?? [];
   const verify = steps.findIndex(step => step.run?.trim() === verifyReleaseCommand);
@@ -334,14 +347,16 @@ function assertPublisherInputs(steps: ReleaseStep[], merged: number, shell: stri
   const publish = steps.findIndex(step => step.id === 'publish');
   assert.ok(publish >= 0, 'Release must include a publisher');
   const publisher = steps[publish];
+  const tagDispatch = commit === tagDispatchPin;
+  const preflight = tagDispatch ? tagPublicationPreflight : releasePreflight;
   // Match the reviewed sequence and execution fields, not a blacklist of Git commands.
-  assert.deepEqual(steps.slice(merged + 1, publish).map(releaseStepContract), releasePreflight.map(releaseStepContract),
+  assert.deepEqual(steps.slice(merged + 1, publish).map(releaseStepContract), preflight.map(releaseStepContract),
     publish > merged ? 'Only the reviewed package-input and OIDC preflight may run between verified checkout and publisher'
       : 'Publisher must follow the verified merged checkout');
-  assertWorkspaceStep(releasePreflight[0], defaultDirectory, 'Package-input preflight');
+  assertWorkspaceStep(preflight[0], defaultDirectory, 'Package-input preflight');
   assertWorkflowShell(publisher, shell);
   assert.equal(publisher['working-directory'], projectDirectory, 'Publisher must run in the validated npm project directory');
-  assert.equal(publisher.run, publisherCommand, 'Publisher must publish the verified archive or verify its existing provenance');
+  assert.equal(publisher.run, tagDispatch ? tagPublisherCommand : publisherCommand, 'Publisher must publish the verified archive or verify its existing provenance');
   assert.ok(!publisher['continue-on-error'] && publisher.uses === undefined, 'Publisher must execute its shell contract and propagate failure');
   const condition = workflowCondition(publisher.if);
   // The current upstream pin permits an empty verify action. Require the allowlist on replacement pins.
@@ -349,6 +364,7 @@ function assertPublisherInputs(steps: ReleaseStep[], merged: number, shell: stri
     'Publisher must admit publish and recovery only when npm is enabled');
   assert.equal(publisher.env?.PROVENANCE_SIGNER_WORKFLOW, verifiedSignerBinding, 'Publisher must consume the verified signer');
   assert.equal(publisher.env?.NPM_VERSION, '${{ needs.reconcile.outputs.version }}', 'Publisher must consume the reconciled package version');
+  if (tagDispatch) assert.equal(publisher.env?.EXPECTED_TAG, '${{ needs.reconcile.outputs.tag }}', 'Publisher must consume the reconciled release tag');
 }
 
 /** A continuation command must receive the adapter path exported by setup. */
@@ -404,10 +420,10 @@ function continuationRuntimePath(path: string): string {
 }
 
 /** Trace the exact environment assignment consumed by the reconciliation probe. */
-function workflowAdapterPath(steps: ReleaseStep[], defaultShell: string | undefined, defaultDirectory?: string) {
+function workflowAdapterPath(steps: ReleaseStep[], defaultShell: string | undefined, defaultDirectory?: string, tagDispatch = false) {
   const probe = steps.findIndex(step => step.id === 'probe');
   assert.ok(probe >= 0 && steps.filter(step => step.id === 'probe').length === 1
-    && steps[probe].run?.trim() === 'node "$CONTINUATION_SCRIPT" probe'
+    && steps[probe].run?.trim() === (tagDispatch ? probeWithFailureDiagnostic : probeCommand)
     && steps[probe].if === undefined && !steps[probe]['continue-on-error'],
   'Reconciliation must run the selected adapter');
   assertWorkspaceStep(steps[probe], defaultDirectory, 'Probe');
@@ -470,9 +486,10 @@ function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
   assert.deepEqual(exactWorkflow.errors, []);
   const upstream = exactWorkflow.toJS() as ReusableWorkflow;
   const job = upstream.jobs?.reconcile;
+  const tagDispatch = commit === tagDispatchPin;
   assert.match(job?.['runs-on'] ?? '', ubuntuRunner, 'Probe output parsing requires an Ubuntu reconciliation runner');
-  assertReconciliationGuard(job?.if);
-  const { path, step, runtime } = workflowAdapterPath(job?.steps ?? [], jobShell(upstream, job), jobDirectory(upstream, job));
+  assertReconciliationGuard(job?.if, tagDispatch);
+  const { path, step, runtime } = workflowAdapterPath(job?.steps ?? [], jobShell(upstream, job), jobDirectory(upstream, job), tagDispatch);
   if (runtime) pinnedBlob(tools, commit, runtime);
   const bindings = workflowAdapterBindings(exactWorkflow, 'reconcile', step);
   const verification = assertReleaseHandoff(upstream, path, commit);
@@ -868,7 +885,8 @@ test('caller provenance rejects unrelated SHA and changed source bytes while all
 
 test('workflow source selection follows the exact active adapter and its imported module', t => {
   offline(t);
-  const commit = caller.jobs.release.uses.split('@')[1];
+  const commit = legacyPublisherPin;
+  const fixtureCaller = fixtureCallerAt(commit);
   const objects = new Map([
     [adapterPath, 'import { decideReleaseContinuation } from "../release-continuation.ts";'],
     [plannerPath, 'export const releaseDigest = () => "old planner";'],
@@ -884,14 +902,14 @@ test('workflow source selection follows the exact active adapter and its importe
   };
   for (const suffix of ['.disabled', '.bak']) {
     objects.set(reusablePath, workflowFixture(adapterPath + suffix));
-    assert.throws(() => selectWorkflowPlanner(text, tools), /must select the exact TypeScript continuation adapter/);
+    assert.throws(() => selectWorkflowPlanner(fixtureCaller, tools), /must select the exact TypeScript continuation adapter/);
   }
   objects.set(reusablePath, workflowFixture(adapterPath + '/fallback.ts'));
-  assert.throws(() => selectWorkflowPlanner(text, tools), /The selected tree must contain scripts\/release-continuation\.ts\/fallback\.ts/);
+  assert.throws(() => selectWorkflowPlanner(fixtureCaller, tools), /The selected tree must contain scripts\/release-continuation\.ts\/fallback\.ts/);
   objects.set(reusablePath, workflowFixture(adapterPath, [{ run: 'echo "CONTINUATION_SCRIPT=somewhere-else" >> "$GITHUB_ENV"' }]));
-  assert.throws(() => selectWorkflowPlanner(text, tools), /must select exactly one continuation adapter/);
+  assert.throws(() => selectWorkflowPlanner(fixtureCaller, tools), /must select exactly one continuation adapter/);
   objects.set(reusablePath, workflowFixture(adapterPath).replace(relocateTools, 'if false; then\n          ' + relocateTools));
-  assert.throws(() => selectWorkflowPlanner(text, tools), /must select the exact TypeScript continuation adapter/);
+  assert.throws(() => selectWorkflowPlanner(fixtureCaller, tools), /must select the exact TypeScript continuation adapter/);
 
   const variantAdapter = 'scripts/reconciliation/adapter.ts';
   const variantPlanner = 'shared/current.planner.ts';
@@ -899,14 +917,14 @@ test('workflow source selection follows the exact active adapter and its importe
   objects.set(variantPlanner, 'export const releaseDigest = () => "selected planner";');
   objects.set(variantAdapter, '// import { decideReleaseContinuation } from "../release-continuation.ts";\n'
     + 'import { decideReleaseContinuation as decide } from "../../shared/current.planner.ts";');
-  const selected = selectWorkflowPlanner(text, tools);
+  const selected = selectWorkflowPlanner(fixtureCaller, tools);
   assert.equal(loadSourcePlanner(t, selected.source).releaseDigest('fixture'), 'selected planner');
   for (const importPath of ['../../../shared/current.planner.ts', '../../shared/current.planner.ts.disabled', 'release-tools']) {
     objects.set(variantAdapter, 'import { decideReleaseContinuation } from "' + importPath + '";');
-    assert.throws(() => selectWorkflowPlanner(text, tools), /must import the TypeScript planner/);
+    assert.throws(() => selectWorkflowPlanner(fixtureCaller, tools), /must import the TypeScript planner/);
   }
   objects.set(variantAdapter, 'import type { decideReleaseContinuation } from "../../shared/current.planner.ts";');
-  assert.throws(() => selectWorkflowPlanner(text, tools), /must import the TypeScript planner/);
+  assert.throws(() => selectWorkflowPlanner(fixtureCaller, tools), /must import the TypeScript planner/);
 });
 
 /** Model approved schedule inputs after Actions evaluates the caller's expressions. */
@@ -1004,6 +1022,7 @@ function mergedProbeEvidence({ candidate, merged, reconciliationInputs }: Return
     [api + '/git/commits/' + merged]: { tree: { sha: candidate.tree }, parents: [{ sha: baseSha }] },
     [api + '/contents/package.json?ref=' + merged]: encode({ version, name: packageName }),
     [api + '/git/ref/tags/' + tag]: null,
+    [api + '/git/ref/tags/' + version]: null,
     [api + '/releases/tags/' + tag]: null,
     [api + '/issues/1/comments?per_page=100&page=1']: [],
     [api + '/releases?per_page=100&page=1']: [],
@@ -1021,9 +1040,9 @@ function mergedProbeEvidence({ candidate, merged, reconciliationInputs }: Return
 }
 
 /** Bind a run to the workflow source before executing the offline assertions. */
-function selectedReleaseForRun(t: TestContext, env = process.env, preload = preloadReleaseTools) {
+function selectedReleaseForRun(t: TestContext, env = process.env, preload = preloadReleaseTools, callerSource = text) {
   const tools = releaseToolsForRun(t, env, preload);
-  return tools && { tools, selected: selectWorkflowPlanner(text, tools) };
+  return tools && { tools, selected: selectWorkflowPlanner(callerSource, tools) };
 }
 
 /** Keep a discovered open release PR on its original base with a queued required check. */
@@ -1071,7 +1090,7 @@ function assertVerificationRefused(result: ReturnType<VerifyAdapter>, reason: Re
 }
 
 /** Revalidate each archive member and observe main again after the successful probe. */
-function assertVerifyDecisions(verify: VerifyAdapter, green: ProbeEvidence, archive: ReleaseArchive) {
+function assertVerifyDecisions(verify: VerifyAdapter, green: ProbeEvidence, archive: ReleaseArchive, tagDispatch = false) {
   const accepted = verify(green, archive);
   assert.equal(accepted.status, 0, 'Verify must admit the unchanged archive at current main: ' + accepted.stderr);
   const outputs = probeOutputs(accepted.output);
@@ -1083,8 +1102,12 @@ function assertVerifyDecisions(verify: VerifyAdapter, green: ProbeEvidence, arch
     assertVerificationRefused(verify(green, { ...archive, [file]: damaged }), reason, 'Verify must refuse changed ' + file);
   }
   const currentMain = mainRefUrl(green.repository);
-  const advanced = { ...green, http: { ...green.http, [currentMain]: { object: { sha: 'e'.repeat(40) } } } };
-  assertVerificationRefused(verify(advanced, archive), /Publication requires admitted current-source identity/, 'Verify must refuse when main advances after probe');
+  const changedMain = 'e'.repeat(40);
+  const comparison = `https://api.github.com/repos/${green.repository}/compare/${green.mergeSha}...${changedMain}?per_page=1`;
+  const advanced = { ...green, http: { ...green.http, [currentMain]: { object: { sha: changedMain } },
+    [comparison]: { status: 'diverged', merge_base_commit: { sha: green.receipt.candidate.baseSha } } } };
+  const ancestryDiagnostic = tagDispatch ? /Cannot prove the protected release merge is on current main/ : /Publication requires admitted current-source identity/;
+  assertVerificationRefused(verify(advanced, archive), ancestryDiagnostic, 'Verify must refuse when main no longer contains the release merge');
   const staleTrigger = { ...green, head: green.receipt.candidate.baseSha };
   assertVerificationRefused(verify(staleTrigger, archive), /Publication requires admitted current-source identity/, 'Verify must refuse an unrelated trigger SHA at current main');
   return outputs;
@@ -1107,7 +1130,11 @@ function assertVerifiedSigner(outputs: Map<string, string>, commit: string): voi
 /** Exercise both the exact planner and the production entry point with the selected bytes. */
 function assertPinnedReconciliation(t: TestContext, source: NonNullable<ReturnType<typeof selectedReleaseForRun>>): void {
   const { tools, selected } = source;
-  const planner = loadSourcePlanner(t, selected.source);
+  const directory = mkdtempSync(join(tmpdir(), 'unit-pinned-planner-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  stageProbeSource(directory, tools, selected);
+  writeFileSync(join(directory, 'package.json'), '{"type":"module"}');
+  const planner = createRequire(import.meta.url)(join(directory, selected.planner)) as Planner;
   const prepared = assertReconciliation(planner, selected);
   const probe = pinnedProbe(t, tools, selected);
   const blocked = (['QUEUED', 'IN_PROGRESS', 'FAILURE'] as const).map(check => mergedProbeEvidence(prepared, check));
@@ -1116,7 +1143,7 @@ function assertPinnedReconciliation(t: TestContext, source: NonNullable<ReturnTy
     http: { [discoveryUrl(green.repository)]: [] }, cli: {} });
   assertOpenCandidateProbe(probe, openQueuedProbeEvidence(prepared, evaluatedScheduledInputs(false, selected.defaults)));
   assertProbeDecisions(probe, blocked, green);
-  const verified = assertVerifyDecisions(probe, green, prepared.archive);
+  const verified = assertVerifyDecisions(probe, green, prepared.archive, selected.commit === tagDispatchPin);
   assertProbeReceipt(verified, green.receipt);
   assertProbeHandoffValues(verified, green);
   assertVerifiedSigner(verified, selected.commit);
@@ -1172,7 +1199,7 @@ test('verify assertions reject skipping archive validation or reusing the probe 
     }
   };
   assert.throws(() => assertVerifyDecisions(skipsArchive, green, prepared.archive), /must refuse changed package\.tgz/);
-  assert.throws(() => assertVerifyDecisions(skipsMain, green, prepared.archive), /must refuse when main advances after probe/);
+  assert.throws(() => assertVerifyDecisions(skipsMain, green, prepared.archive), /must refuse when main no longer contains the release merge/);
   const skipsTrigger: VerifyAdapter = (evidence, archive) => evidence.http[currentMain] === green.http[currentMain]
     ? skipsMain({ ...evidence, head: green.head }, archive) : stale;
   assert.throws(() => assertVerifyDecisions(skipsTrigger, green, prepared.archive), /must refuse an unrelated trigger SHA/);
@@ -1197,7 +1224,7 @@ test('verified signer output refuses omission or substitution with the archived 
 
 /** Supply immutable source objects for mutation proofs without network or a pinned tag fixture. */
 function probeTools(adapter: string, planner: string, workflow = workflowFixture(adapterPath), hasRuntime = true,
-  commit = caller.jobs.release.uses.split('@')[1]): ReleaseTools {
+  commit = legacyPublisherPin): ReleaseTools {
   const objects = new Map([[reusablePath, workflow], [adapterPath, adapter], [plannerPath, planner]]);
   if (hasRuntime) objects.set(runtimeEntry, 'export {};');
   return { tagCommit: () => commit, readBlob: (pin, path) => {
@@ -1208,12 +1235,16 @@ function probeTools(adapter: string, planner: string, workflow = workflowFixture
   } };
 }
 
+/** Use a synthetic caller pin independently of the current production pin. */
+function fixtureCallerAt(commit: string): string {
+  return text.replace(caller.jobs.release.uses, caller.jobs.release.uses.replace(/@[a-f0-9]{40}$/u, '@' + commit));
+}
+
 /** Select a workflow fixture whose adapter and planner are valid source objects. */
-function selectFixtureWorkflow(workflow: string, hasRuntime = true, commit = caller.jobs.release.uses.split('@')[1]) {
+function selectFixtureWorkflow(workflow: string, hasRuntime = true, commit = legacyPublisherPin) {
   const adapter = 'import { decideReleaseContinuation } from "../release-continuation.ts";';
   const planner = 'export function decideReleaseContinuation() {}';
-  const fixtureCaller = text.replace(caller.jobs.release.uses, caller.jobs.release.uses.replace(/@[a-f0-9]{40}$/u, '@' + commit));
-  return selectWorkflowPlanner(fixtureCaller, probeTools(adapter, planner, workflow, hasRuntime, commit));
+  return selectWorkflowPlanner(fixtureCallerAt(commit), probeTools(adapter, planner, workflow, hasRuntime, commit));
 }
 
 test('probe requires the runtime file when the pinned workflow runs its preflight', t => {
@@ -1768,7 +1799,7 @@ export function decideReleaseContinuation(candidate: unknown, evidence: { pr: { 
 }
 `;
   const tools = probeTools('import { decideReleaseContinuation } from "../release-continuation.ts";', queuedRegression);
-  const source = selectedReleaseForRun(t, { GITHUB_ACTIONS: 'true' }, () => tools);
+  const source = selectedReleaseForRun(t, { GITHUB_ACTIONS: 'true' }, () => tools, fixtureCallerAt(legacyPublisherPin));
   assert.ok(source, 'GitHub Actions must require the workflow-selected source');
   assert.doesNotThrow(() => assertReconciliation(installedPlanner));
   assert.throws(() => assertPinnedReconciliation(t, source), /Missing expected exception/);
@@ -1830,7 +1861,7 @@ test('adapter probe rejects startup failure and planner bypass despite the corre
   const green = { ...base, http: { 'https://fixture.invalid/check': 'SUCCESS' } };
   const start = (adapter: string, witness?: 'throw' | 'recover' | 'complete') => {
     const tools = probeTools(imports + adapter, planner);
-    return pinnedProbe(t, tools, selectWorkflowPlanner(text, tools), witness);
+    return pinnedProbe(t, tools, selectWorkflowPlanner(fixtureCallerAt(legacyPublisherPin), tools), witness);
   };
   assertProbeDecisions(start(program), [blocked], green);
   assertNoCandidateProbe(start(program), noCandidate);

@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Directory adapter reads unit settings from normalized core settings ([pm-unit-unit-settings-section-70](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-unit-settings-section-70.toon))
 - Address the deferred Minor review findings on semantic mappings, kernel refusals and release workflow tests ([pm-unit-github-2c5788c54ae6-56](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-56.toon))
 - Native harness expects a read-output budget on unit create and blocks the host upgrade ([pm-unit-github-2c5788c54ae6-52](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-52.toon))
 - Unmet spec criteria: domain declarations, provider conformance, and daily OIDC publication ([pm-unit-github-2c5788c54ae6-40](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-40.toon))
@@ -34,6 +35,11 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
+- Bump actions/setup-node from 7.1.0 to 7.2.0 ([#77](https://github.com/unbraind/pm-unit/pull/77))
+- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#75](https://github.com/unbraind/pm-unit/pull/75))
+- Bump the pm-toolchain group with 2 updates ([#74](https://github.com/unbraind/pm-unit/pull/74))
+- Bump the pm-toolchain group with 3 updates ([#72](https://github.com/unbraind/pm-unit/pull/72))
 - Bump @unbrained/pm-cli ([#68](https://github.com/unbraind/pm-unit/pull/68))
 - Bump the pm-toolchain group across 1 directory with 3 updates ([#64](https://github.com/unbraind/pm-unit/pull/64))
 - Bump the dependencies group with 3 updates ([#65](https://github.com/unbraind/pm-unit/pull/65))
