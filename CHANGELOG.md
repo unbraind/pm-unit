@@ -12,6 +12,7 @@
 
 ### Fixed
 
+- Verify the tag-dispatch Daily Release reconciliation contract ([pm-unit-tag-dispatch-proof](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-tag-dispatch-proof.toon))
 - Directory adapter reads unit settings from normalized core settings ([pm-unit-unit-settings-section-70](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-unit-settings-section-70.toon))
 - Address the deferred Minor review findings on semantic mappings, kernel refusals and release workflow tests ([pm-unit-github-2c5788c54ae6-56](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-56.toon))
 - Native harness expects a read-output budget on unit create and blocks the host upgrade ([pm-unit-github-2c5788c54ae6-52](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-52.toon))
