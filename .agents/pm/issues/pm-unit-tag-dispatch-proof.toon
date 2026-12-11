@@ -2,12 +2,17 @@ id: pm-unit-tag-dispatch-proof
 title: Verify the tag-dispatch Daily Release reconciliation contract
 description: Prove the two pinned reusable workflow contracts and the archived candidate handoffs offline with both npm toolchains.
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[3]: "gh:unbraind/pm-unit#79",release,tests
 created_at: "2026-12-11T21:07:48.719Z"
-updated_at: "2026-12-11T21:49:31.595Z"
+updated_at: "2026-12-11T21:57:59.117Z"
+closed_at: "2026-12-11T21:57:59.079Z"
+completed_at: "2026-12-11T21:57:59.079Z"
 author: codex-agent
+resolution: Implemented and merged in #80 (5475727).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #80 as 5475727; checks successful at head 6c683e9: CodeQL, codeql, test (22), test (26)."
 comments[7]{created_at,author,text}:
   "2026-12-11T21:07:55.540Z",codex-agent,Reproduced the exact CI failure on pull request 76 with both canonical Git tags preloaded and the original npm lock. The reusable workflow pin changed from v2026.11.27 to v2026.12.07. Maintain exact guards for approved main and explicitly test the guarded bot dispatch path and pinned handoff.
   "2026-12-11T21:14:14.840Z",codex-agent,"Main lock proof passed all 62 tests with the v2026.11.27 reusable workflow Git objects and CLI 2026.12.8, pm-changelog 2026.12.7 and pm-ops 2026.12.7. The test executed the exact workflow planner and adapter probe/verify for e5c9fd92c1877e70a66f8c61eee467f825cce475."
@@ -27,6 +32,7 @@ docs[3]{path,scope}:
   docs/release-caller-rollout.md,project
   "https://github.com/unbraind/pm-unit/issues/79",project
   "https://github.com/unbraind/pm-unit/pull/80#discussion_r4894103193",project
+close_reason: "Delivered by #80 \"Verify the tag-dispatch Daily Release reconciliation contract\" (merged as 5475727). Checks successful at the PR head 6c683e9: CodeQL, codeql, test (22), test (26)."
 github_number: 79
 github_url: "https://github.com/unbraind/pm-unit/issues/79"
 body: ""
