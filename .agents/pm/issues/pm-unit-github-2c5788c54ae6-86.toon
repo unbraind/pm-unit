@@ -6,25 +6,23 @@ status: open
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#86","github_author:unbraind"
 created_at: "2026-12-12T18:32:59Z"
-updated_at: "2026-12-12T22:47:03.359Z"
+updated_at: "2026-12-12T23:03:32.278Z"
 author: pm-github
-comments[6]{created_at,author,text}:
+comments[7]{created_at,author,text}:
   "2026-12-12T22:28:49.898Z",codex-agent,"Reproduced with pm-changelog 2026.12.7: the regenerated 2026.11.6 block includes pm-unit-aefa and PR #76. Published npm block SHA256 is 4db5975dcfcc2413a4092a5ff9b414d26dea8c521a910924913bc83288ce3728; main has 3c9b01bc6c153509a6149278fe8b60728e878e27626251e8b85d6496686e677c. Both origin and the worktree expose zero release tags. The first-parent November 15 source changelog matches the registry artifact byte for byte."
   "2026-12-12T22:29:40.482Z",codex-agent,"Pin-only trial with pm-changelog 2026.12.12 still puts both records under 2026.11.6 in the tagless repository. The native immutable-history path needs a Git publication boundary. Registry metadata has no gitHead; the verified source evidence is first-parent 9520ad1f7303c57ddcbb27918d52afa0f5451916, the latest main commit at npm publication whose complete changelog equals the archive."
   "2026-12-12T22:35:09.569Z",codex-agent,"The package now supplies the verified artifact source commit and publication time to pm-changelog release windows. The generator restores its exact bytes and uses that boundary for both tracker and dependency notes. Both writers, CI check and release notes share this path without creating Git refs."
   "2026-12-12T22:38:48.538Z",codex-agent,"Behavioral revert in a disposable copy: switching only the writer to pm-changelog 2026.12.7 makes the new tagless publication fixture fail. The old writer returns 0 with pending_only for altered historical wording; the current writer rejects it, repairs the exact block, puts the tracker closeout and dependency PR in Unreleased, and regenerates byte-identically on the second pass. Removing the package publication boundary while retaining the 2026.12.12 pin reproduces both real records under the published heading. Linked test passed 3 tests with zero failures or skips. Upstream tagless support is tracked by pm-unit-q1iu and unbraind/pm-changelog#469."
   "2026-12-12T22:42:39.344Z",codex-agent,"Artifact comparison: npm pack pm-unit@2026.11.6 yielded archive SHA256 b57179fef0ea460b6252b8449b38aa871f033620bfae0e1e834caaa9da643b12. The release block matches 1557 bytes at SHA256 4db5975dcfcc2413a4092a5ff9b414d26dea8c521a910924913bc83288ce3728. Both prior stock CLI renders were 7555 bytes at 3c9b01bc6c153509a6149278fe8b60728e878e27626251e8b85d6496686e677c. The new package output puts pm-unit-aefa and #76 in Unreleased. Typecheck, lint, docstrings, 75 targeted tests, 2 core privacy tests and npm/Bun changelog checks passed. Lock inspection confirmed that the only existing resolution changed was pm-changelog and the nine additions are its new transitive requirements."
   "2026-12-12T22:46:55.790Z",codex-agent,"Node 22.19 ran all 3 changelog tests successfully, including structured JSON and the release-notes JSON byte count. One packed consumer test ran 38 npm and 38 Bun commands with Git absent. A fresh checkout of the base passes tracker health; the shared worktree reports host extension skew and existing merge-driver drift."
-files[5]{path,scope}:
+  "2026-12-12T23:03:09.991Z",orchestrator,"Orchestrator review: replaced the package-local publication boundary with the fleet convention. Every npm publication has a release tag. pm-unit 2026.11.6 was hand-published on 2026-11-15 at 19:45Z from main HEAD 9520ad1, whose CHANGELOG 2026.11.6 block matches the npm artifact (SHA256 4db5975d...). Tag v2026.11.06 now points at 9520ad1. With the tag, stock pm-changelog 2026.12.12 regenerates that block byte-identical to the artifact and moves pm-unit-aefa and #76 to Unreleased. No wrapper script, publication metadata, or extra test fixture is needed. The PR is reduced to the pin bump, lock and regenerated changelog."
+files[4]{path,scope}:
   CHANGELOG.md,project
   package-lock.json,project
   package.json,project
-  scripts/changelog.ts,project
   test/changelog-sync.test.ts,project
 tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
-  npm run build && node --test --test-concurrency=2 test/changelog-sync.test.ts,project,codex-agent,"2026-12-12T22:35:41.570Z",local_mutation,fix/published-section-immutability-1212
-docs[1]{path,scope}:
-  docs/ci-tiers.md,project
+  npm run build && node --test test/changelog-sync.test.ts,project,orchestrator,"2026-12-12T23:03:32.031Z",local_mutation,unit86-min
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-12T18:32:59Z"

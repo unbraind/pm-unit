@@ -81,15 +81,7 @@ Full-depth execution remains post-merge deep-CI evidence.
 
 The gated GitHub issue sync runs `npm run changelog:full` after import, then
 checks the candidate with `npm run changelog:check`. The check calls the same
-script with `--check`, so both use the same release windows and the check leaves
-the candidate bytes intact. A new prepared version keeps its version and date
-heading, with imported closed issues under `Closed`.
-
-The npm publication of pm-unit 2026.11.6 predates Git release tags. The
-`changelogPublication` entry in `package.json` supplies the published timestamp
-and a source commit whose changelog matches `npm pack pm-unit@2026.11.6`.
-The generator keeps that section byte for byte and assigns subsequent
-closeouts and dependency updates to Unreleased until a new version is prepared.
-The prepend writer and release-notes command use the same publication
-boundary. Normal checks allow drift confined to pending notes. Pass
-`--check-pending` to `changelog:full` to verify those notes as well.
+script with `--check`, so both use the same release policy and the check leaves
+the candidate bytes intact. An untagged package release keeps its version and
+date heading, with imported closed issues under `Closed`. Leave
+`--no-pending-release` out of the sync invocation to preserve that heading.
