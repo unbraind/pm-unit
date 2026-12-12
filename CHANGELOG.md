@@ -22,6 +22,10 @@
 - Read the stored budget setting only when no explicit budget is given ([pm-unit-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-budget.toon))
 - Refuse sparse arrays longer than the traversal budget before schema validation ([pm-unit-kr3e](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-kr3e.toon))
 
+### Security
+
+- Clear the moderate glob advisories in the development dependency graph ([pm-unit-aefa](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-aefa.toon))
+
 ### Other
 
 - Adopt current pm-cli option contract and toolchain ([pm-unit-toolchain-1114b](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-toolchain-1114b.toon))
@@ -36,6 +40,7 @@
 
 ### Dependencies
 
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#76](https://github.com/unbraind/pm-unit/pull/76))
 - Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#77](https://github.com/unbraind/pm-unit/pull/77))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#75](https://github.com/unbraind/pm-unit/pull/75))
