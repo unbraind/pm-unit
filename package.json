@@ -37,12 +37,12 @@
     "duplication": "node scripts/duplication-gate.ts",
     "audit:prod": "node --input-type=module -e \"import { spawnSync } from 'node:child_process'; import { npmEnvironment } from './scripts/environment.ts'; const env = npmEnvironment(process.env); const win = process.platform === 'win32'; const r = spawnSync(win ? 'npm.cmd' : 'npm', ['audit', '--omit=dev', '--ignore-scripts'], { stdio: 'inherit', env, shell: win }); process.exit(r.status ?? 1);\"",
     "pack:dry-run": "npm run build && node scripts/pack-gate.ts",
-    "changelog": "pm-changelog --dependency-updates --pm-root .agents/pm --mode prepend --output CHANGELOG.md --release-version-from-package --date-from-version --since-previous-tag --until-release-tag --item-url-base https://github.com/unbraind/pm-unit/blob/main/.agents/pm --respect-item-release --status closed,in_progress --pm-bin ./node_modules/.bin/pm --pm-arg=--output-budget --pm-arg=unbounded --pm-arg=--output-limit --pm-arg=unbounded --pm-arg=--output-include --pm-arg=full --include-empty",
-    "changelog:full": "pm-changelog --dependency-updates --pm-root .agents/pm --mode replace --output CHANGELOG.md --all-release-tags --release-version-from-package --date-from-version --item-url-base https://github.com/unbraind/pm-unit/blob/main/.agents/pm --respect-item-release --status closed,in_progress --pm-bin ./node_modules/.bin/pm --pm-arg=--output-budget --pm-arg=unbounded --pm-arg=--output-limit --pm-arg=unbounded --pm-arg=--output-include --pm-arg=full --include-empty",
+    "changelog": "node scripts/changelog.ts --dependency-updates --include-empty --mode prepend",
+    "changelog:full": "node scripts/changelog.ts --dependency-updates --include-empty",
     "changelog:check": "npm run changelog:full -- --check",
     "release:check": "npm run identity:check && npm run tracker:health && npm run typecheck && npm run lint && npm run duplication && npm run build && npm run docstring && npm run coverage && npm run audit:prod && npm run pack:dry-run && npm run changelog:check && npm run verify:release-publish-attestation && npm run test:install && npm run test:revert",
     "prepublishOnly": "npm run release:check",
-    "release:notes": "pm-changelog --dependency-updates --pm-root .agents/pm --stdout --since-previous-tag --until-release-tag --release-version-from-package --date-from-version --item-url-base https://github.com/unbraind/pm-unit/blob/main/.agents/pm --respect-item-release --status closed,in_progress --pm-bin ./node_modules/.bin/pm --github-step-summary --pm-arg=--output-budget --pm-arg=unbounded --pm-arg=--output-limit --pm-arg=unbounded --pm-arg=--output-include --pm-arg=full --include-empty",
+    "release:notes": "node scripts/changelog.ts --dependency-updates --include-empty --stdout --github-step-summary",
     "coverage": "npm run build && npm run build:test && node scripts/coverage-gate.ts",
     "verify:release-publish-attestation": "node scripts/verify-release-publish-attestation.ts",
     "identity:check": "node scripts/identity-gate.ts",
@@ -72,7 +72,7 @@
     "istanbul-lib-report": "^3.0.1",
     "istanbul-reports": "^3.2.0",
     "jscpd": "5.4.3",
-    "pm-changelog": "2026.12.7",
+    "pm-changelog": "2026.12.12",
     "pm-ops": "2026.12.7",
     "typescript": "7.0.2",
     "yaml": "2.9.1"
@@ -159,5 +159,10 @@
     "test-exclude": {
       "glob": "14.0.9"
     }
+  },
+  "changelogPublication": {
+    "version": "2026.11.6",
+    "source": "9520ad1f7303c57ddcbb27918d52afa0f5451916",
+    "publishedAt": "2026-11-15T19:45:47.731Z"
   }
 }
