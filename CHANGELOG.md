@@ -1,14 +1,6 @@
 # Changelog
 
-## 2026.11.6 - 2026-11-06
-
-### Added
-
-- Compare one population across time windows with an explicit window reason ([pm-unit-2h1z](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-2h1z.toon))
-- Release gates documentation and real-data proof ([pm-unit-quality](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-quality.toon))
-- Native CAS replay and no-git conformance ([pm-unit-concurrency](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-concurrency.toon))
-- Exact native quantity ledger and SDK ([pm-unit-ledger](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-ledger.toon))
-- Reviewed disjoint partition declarations and exact addition ([pm-unit-declarations](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-declarations.toon))
+## Unreleased
 
 ### Fixed
 
@@ -19,8 +11,6 @@
 - Unmet spec criteria: domain declarations, provider conformance, and daily OIDC publication ([pm-unit-github-2c5788c54ae6-40](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-40.toon))
 - Generated issue sync flips the existing changelog heading and fails its own gate ([pm-unit-github-2c5788c54ae6-36](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-36.toon))
 - Node 22 revert proof misses TAP UnitRefusal failures ([pm-unit-wasm](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-wasm.toon))
-- Read the stored budget setting only when no explicit budget is given ([pm-unit-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-budget.toon))
-- Refuse sparse arrays longer than the traversal budget before schema validation ([pm-unit-kr3e](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-kr3e.toon))
 
 ### Security
 
@@ -28,7 +18,6 @@
 
 ### Other
 
-- Adopt current pm-cli option contract and toolchain ([pm-unit-toolchain-1114b](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-toolchain-1114b.toon))
 - Keep published dependency updates in the generated changelog ([pm-unit-eyz4](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-eyz4.toon))
 - Adopt pm-cli 2026.11.22 host-aligned SDK behaviour ([pm-unit-sdk-1122](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-sdk-1122.toon))
 - Apply Fleet CI v2 quick PR and deep tiers ([pm-unit-ci-v2](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-ci-v2.toon))
@@ -40,6 +29,7 @@
 
 ### Dependencies
 
+- Bump pm-changelog to 2026.12.12 and preserve published history
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#76](https://github.com/unbraind/pm-unit/pull/76))
 - Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#77](https://github.com/unbraind/pm-unit/pull/77))
@@ -66,10 +56,23 @@
 - Bump eslint ([#27](https://github.com/unbraind/pm-unit/pull/27))
 - Bump @unbrained/pm-cli ([#26](https://github.com/unbraind/pm-unit/pull/26))
 - Bump the dependencies group with 2 updates ([#22](https://github.com/unbraind/pm-unit/pull/22))
-- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#2](https://github.com/unbraind/pm-unit/pull/2))
-- Bump the codeql-action group across 1 directory with 2 updates ([#1](https://github.com/unbraind/pm-unit/pull/1))
-- Bump jscpd ([#16](https://github.com/unbraind/pm-unit/pull/16))
-- Bump pm-changelog from 2026.11.6 to 2026.11.7 in the pm-toolchain group ([#14](https://github.com/unbraind/pm-unit/pull/14))
-- Bump the pm-toolchain group with 3 updates ([#13](https://github.com/unbraind/pm-unit/pull/13))
-- Bump the pm-toolchain group with 2 updates ([#10](https://github.com/unbraind/pm-unit/pull/10))
-- Bump the dependencies group across 1 directory with 2 updates ([#3](https://github.com/unbraind/pm-unit/pull/3))
+
+## 2026.11.6 - 2026-11-06
+
+### Added
+
+- Compare one population across time windows with an explicit window reason ([pm-unit-2h1z](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-2h1z.toon))
+- Release gates documentation and real-data proof ([pm-unit-quality](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-quality.toon))
+- Native CAS replay and no-git conformance ([pm-unit-concurrency](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-concurrency.toon))
+- Exact native quantity ledger and SDK ([pm-unit-ledger](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-ledger.toon))
+- Reviewed disjoint partition declarations and exact addition ([pm-unit-declarations](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-declarations.toon))
+
+### Fixed
+
+- Read the stored budget setting only when no explicit budget is given ([pm-unit-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-budget.toon))
+- Refuse sparse arrays longer than the traversal budget before schema validation ([pm-unit-kr3e](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-kr3e.toon))
+
+### Other
+
+- Adopt current pm-cli option contract and toolchain ([pm-unit-toolchain-1114b](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-toolchain-1114b.toon))
+- Apply Fleet CI v2 quick PR and deep tiers ([pm-unit-ci-v2](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-ci-v2.toon))
