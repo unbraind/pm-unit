@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#6","github_author:unbraind"
 created_at: "2026-11-06T17:43:35Z"
-updated_at: "2026-12-07T13:44:10.013Z"
+updated_at: "2026-12-13T17:57:33.943Z"
 closed_at: "2026-11-06T21:31:04Z"
 completed_at: "2026-11-06T21:31:04Z"
 author: pm-github
+release: v2026.11.06
 dependencies[1]{id,kind,created_at,author,source_kind,author_source}:
   pm-unit-exact-conversion,related,"2026-12-07T13:44:09.971Z",pm-github,"cli:update:dep",detected
 close_reason: "Closed on GitHub as completed on 2026-11-06T21:31:04Z; closing PR https://github.com/unbraind/pm-unit/pull/7 (\"Fix exact unit conversions without intermediate overflow\")"
@@ -18,7 +19,7 @@ github_closed_at: "2026-11-06T21:31:04Z"
 github_created_at: "2026-11-06T17:43:35Z"
 github_link_only: false
 github_number: 6
-github_release: ""
+github_release: v2026.11.06
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-11-06T21:31:04Z"

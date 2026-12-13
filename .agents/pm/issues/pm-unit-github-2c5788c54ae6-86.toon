@@ -1,12 +1,14 @@
 id: pm-unit-github-2c5788c54ae6-86
 title: Keep December closeout entries out of the published 2026.11.6 changelog section
-description: "GH issue #86: https://github.com/unbraind/pm-unit/issues/86 · author @unbraind · created 2026-12-12T18:32:59Z · updated 2026-12-12T18:33:15Z"
+description: "GH issue #86: https://github.com/unbraind/pm-unit/issues/86 · author @unbraind · state reason completed · created 2026-12-12T18:32:59Z · updated 2026-12-12T23:41:07Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#86","github_author:unbraind"
 created_at: "2026-12-12T18:32:59Z"
-updated_at: "2026-12-12T23:30:30.472Z"
+updated_at: "2026-12-13T17:57:34.060Z"
+closed_at: "2026-12-12T23:41:07Z"
+completed_at: "2026-12-12T23:41:07Z"
 author: pm-github
 comments[10]{created_at,author,text}:
   "2026-12-12T22:28:49.898Z",codex-agent,"Reproduced with pm-changelog 2026.12.7: the regenerated 2026.11.6 block includes pm-unit-aefa and PR #76. Published npm block SHA256 is 4db5975dcfcc2413a4092a5ff9b414d26dea8c521a910924913bc83288ce3728; main has 3c9b01bc6c153509a6149278fe8b60728e878e27626251e8b85d6496686e677c. Both origin and the worktree expose zero release tags. The first-parent November 15 source changelog matches the registry artifact byte for byte."
@@ -29,14 +31,15 @@ tests[2]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   npm run build && node --test --test-name-pattern='changelog regeneration preserves tagged release bytes' test/changelog-sync.test.ts,project,codex-agent,"2026-12-12T23:29:45.298Z",local_mutation,unit87-fixture
 docs[1]{path,scope,note}:
   CHANGELOG.md,project,Published and Unreleased sections covered by the acceptance fixture
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-12T23:41:07Z; closing PR https://github.com/unbraind/pm-unit/pull/87 (\"Keep the published 2026.11.6 changelog section immutable (pm-changelog 2026.12.12 + repaired release tag)\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-12T23:41:07Z; closing PR https://github.com/unbraind/pm-unit/pull/87 (\"Keep the published 2026.11.6 changelog section immutable (pm-changelog 2026.12.12 + repaired release tag)\")"
+github_closed_at: "2026-12-12T23:41:07Z"
 github_created_at: "2026-12-12T18:32:59Z"
 github_link_only: false
 github_number: 86
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-12T18:33:15Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-12T23:41:07Z"
 github_url: "https://github.com/unbraind/pm-unit/issues/86"
-body: "[Unit #84](https://github.com/unbraind/pm-unit/pull/84) adds the glob follow-up ([pm-unit-aefa](https://github.com/unbraind/pm-unit/blob/0a924b6ef2dd7cea988c6185fed0c765c0e30ecc/.agents/pm/tasks/pm-unit-aefa.toon)) and PR #76 under `## 2026.11.6 - 2026-11-06` on [main at 0a924b6](https://github.com/unbraind/pm-unit/blob/0a924b6ef2dd7cea988c6185fed0c765c0e30ecc/CHANGELOG.md). Neither entry is in that section on the [immediate parent](https://github.com/unbraind/pm-unit/blob/06e5b3a46af562a50942308e81254e2e14df8931/CHANGELOG.md) or in the [published 2026.11.6 artifact](https://www.npmjs.com/package/pm-unit/v/2026.11.6). Exact PR CI [49006191326](https://github.com/unbraind/pm-unit/actions/runs/49006191326) was green, so this is not the heading-flip failure in #36.\n\nEvidence: verified the npm archive against registry integrity (archive SHA256 `b57179fef0ea460b6252b8449b38aa871f033620bfae0e1e834caaa9da643b12`), extracted `package/CHANGELOG.md` and compared the full section from that heading to the next version heading or EOF. Published section SHA256 `4db5975dcfcc2413a4092a5ff9b414d26dea8c521a910924913bc83288ce3728`; parent `f7fe6cb323316f0154e3c7ceb9a3e4226546607694376741c9d155d59d8e30bb`; merge `3c9b01bc6c153509a6149278fe8b60728e878e27626251e8b85d6496686e677c`. The section already differed before #84; these two additions are the delta attributable to #84. This is a source-history misattribution, not a change to the npm artifact or runtime behavior.\n\nKeep the new records in Unreleased or the correct future version. Preserve the published baseline and document any intentional historical corrections separately. An acceptance fixture should close a current tracker item and add a new dependency PR, retain the authoritative historical section, and verify a second regeneration is a no-op while the existing CI contract stays intact. See #38 for the existing goal of retaining published dependency entries."
+body: "[Unit #84](https://github.com/unbraind/pm-unit/pull/84) adds the glob follow-up ([pm-unit-aefa](https://github.com/unbraind/pm-unit/blob/0a924b6ef2dd7cea988c6185fed0c765c0e30ecc/.agents/pm/tasks/pm-unit-aefa.toon)) and PR #76 under `## 2026.11.6 - 2026-11-06` on [main at 0a924b6](https://github.com/unbraind/pm-unit/blob/0a924b6ef2dd7cea988c6185fed0c765c0e30ecc/CHANGELOG.md). Neither entry is in that section on the [immediate parent](https://github.com/unbraind/pm-unit/blob/06e5b3a46af562a50942308e81254e2e14df8931/CHANGELOG.md) or in the [published 2026.11.6 artifact](https://www.npmjs.com/package/pm-unit/v/2026.11.6). Exact PR CI [49006191326](https://github.com/unbraind/pm-unit/actions/runs/49006191326) was green, so this is not the heading-flip failure in #36.\n\nEvidence: verified the npm archive against registry integrity (archive SHA256 `b57179fef0ea460b6252b8449b38aa871f033620bfae0e1e834caaa9da643b12`), extracted `package/CHANGELOG.md` and compared the full section from that heading to the next version heading or EOF. Published section SHA256 `4db5975dcfcc2413a4092a5ff9b414d26dea8c521a910924913bc83288ce3728`; parent `f7fe6cb323316f0154e3c7ceb9a3e4226546607694376741c9d155d59d8e30bb`; merge `3c9b01bc6c153509a6149278fe8b60728e878e27626251e8b85d6496686e677c`. The section already differed before #84; these two additions are the delta attributable to #84. This is a source-history misattribution, not a change to the npm artifact or runtime behavior.\n\nKeep the new records in Unreleased or the correct future version. Preserve the published baseline and document any intentional historical corrections separately. An acceptance fixture should close a current tracker item and add a new dependency PR, retain the authoritative historical section, and verify a second regeneration is a no-op while the existing CI contract stays intact. See #38 for the existing goal of retaining published dependency entries.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-12T18:33:15Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-unit#11 - Bound the aggregate array slots that schema validation can walk [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
