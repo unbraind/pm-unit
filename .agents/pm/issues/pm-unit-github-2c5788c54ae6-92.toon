@@ -2,12 +2,17 @@ id: pm-unit-github-2c5788c54ae6-92
 title: Pass the release-workflow provenance tests with pm-ops 2026.12.15 so the toolchain can leave pm-changelog 2026.12.12
 description: "GH issue #92: https://github.com/unbraind/pm-unit/issues/92 · author @unbraind · created 2026-12-16T04:44:21Z · updated 2026-12-16T04:44:52Z"
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#92","github_author:unbraind"
 created_at: "2026-12-16T04:44:21Z"
-updated_at: "2026-12-16T05:08:45.460Z"
+updated_at: "2026-12-16T05:23:05.969Z"
+closed_at: "2026-12-16T05:23:05.718Z"
+completed_at: "2026-12-16T05:23:05.718Z"
 author: pm-github
+resolution: Implemented and merged in #93 (5f5b44a).
+expected_result: The change described by this item is on main.
+actual_result: "Merged in #93 as 5f5b44a; checks successful at head 13cf4bb: CodeQL, codeql, test (22), test (26)."
 comments[3]{created_at,author,text}:
   "2026-12-16T05:03:37.793Z",codex-agent,"Reproduced both reported failures on Dependabot #89 at 5525bd6 using pm-ops 2026.12.15. The tag resolver returns each synthetic commit, but pm-ops 2026.12.15 separately reads daily-release.yml from GitHub for commits outside its capability snapshot. Both tests fail before the local planner and publisher guards. The same second read can escape a preloaded offline exact-source run. Use the same verified local Git blob for the callee lookup and the workflow assertions."
   "2026-12-16T05:08:17.295Z",codex-agent,"After the fix the two affected tests pass 2/2 on the exact #89 lock. The preloaded v2026.12.07 source run also passes all 65 release-workflow and workflow tests on each lock, including the real TypeScript planner, adapter probe and verify. Four isolated single mutations on the 2026.12.15 stack fail behaviorally: remove exact tag/SHA admission, remove Git blob verification, replace the local tag resolver with default lookup, or remove the publisher action allowlist. The restored selection passes 2/2. Publisher still admits publish and recover with npm enabled; its exact historical legacy pin retains the existing exception. The shipped pm-ops offline callee read is tracked in unbraind/pm-ops#512 and pm-unit-86cf."
@@ -19,6 +24,7 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-concurrency=2 test/release-workflow.test.ts test/workflow.test.ts,project,300,codex-agent,"2026-12-16T05:06:24.380Z",local_mutation,fix/pmops-1215-provenance-1216
 docs[1]{path,scope}:
   docs/release-caller-rollout.md,project
+close_reason: "Delivered by #93 \"Verify release workflow provenance with pm-ops 2026.12.15\" (merged as 5f5b44a). Checks successful at the PR head 13cf4bb: CodeQL, codeql, test (22), test (26)."
 github_close_reason: ""
 github_closed_at: ""
 github_created_at: "2026-12-16T04:44:21Z"
