@@ -1,14 +1,14 @@
 id: pm-unit-github-2c5788c54ae6-92
 title: Pass the release-workflow provenance tests with pm-ops 2026.12.15 so the toolchain can leave pm-changelog 2026.12.12
-description: "GH issue #92: https://github.com/unbraind/pm-unit/issues/92 · author @unbraind · created 2026-12-16T04:44:21Z · updated 2026-12-16T04:44:52Z"
+description: "GH issue #92: https://github.com/unbraind/pm-unit/issues/92 · author @unbraind · state reason completed · created 2026-12-16T04:44:21Z · updated 2026-12-16T05:18:01Z"
 type: Issue
 status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#92","github_author:unbraind"
 created_at: "2026-12-16T04:44:21Z"
-updated_at: "2026-12-16T05:23:05.969Z"
-closed_at: "2026-12-16T05:23:05.718Z"
-completed_at: "2026-12-16T05:23:05.718Z"
+updated_at: "2026-12-16T14:39:21.990Z"
+closed_at: "2026-12-16T05:18:01Z"
+completed_at: "2026-12-16T05:18:01Z"
 author: pm-github
 resolution: Implemented and merged in #93 (5f5b44a).
 expected_result: The change described by this item is on main.
@@ -24,15 +24,15 @@ tests[1]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   node --test --test-concurrency=2 test/release-workflow.test.ts test/workflow.test.ts,project,300,codex-agent,"2026-12-16T05:06:24.380Z",local_mutation,fix/pmops-1215-provenance-1216
 docs[1]{path,scope}:
   docs/release-caller-rollout.md,project
-close_reason: "Delivered by #93 \"Verify release workflow provenance with pm-ops 2026.12.15\" (merged as 5f5b44a). Checks successful at the PR head 13cf4bb: CodeQL, codeql, test (22), test (26)."
-github_close_reason: ""
-github_closed_at: ""
+close_reason: "Closed on GitHub as completed on 2026-12-16T05:18:01Z; closing PR https://github.com/unbraind/pm-unit/pull/93 (\"Verify release workflow provenance with pm-ops 2026.12.15\")"
+github_close_reason: "Closed on GitHub as completed on 2026-12-16T05:18:01Z; closing PR https://github.com/unbraind/pm-unit/pull/93 (\"Verify release workflow provenance with pm-ops 2026.12.15\")"
+github_closed_at: "2026-12-16T05:18:01Z"
 github_created_at: "2026-12-16T04:44:21Z"
 github_link_only: false
 github_number: 92
 github_release: ""
-github_state: open
-github_state_reason: unspecified
-github_updated_at: "2026-12-16T04:44:52Z"
+github_state: closed
+github_state_reason: completed
+github_updated_at: "2026-12-16T05:18:01Z"
 github_url: "https://github.com/unbraind/pm-unit/issues/92"
-body: "Dependabot PR #89 (head `5525bd6`, lifted by the toolchain lift) moves `@unbrained/pm-cli` 2026.12.8 → 2026.12.14, `pm-changelog` 2026.12.12 → 2026.12.15 and `pm-ops` 2026.12.7 → 2026.12.15. Both Node test jobs fail in two pm-ops caller provenance tests ([job](https://github.com/unbraind/pm-unit/actions/runs/49504792318/job/152404060899)):\n\n- `caller provenance rejects unrelated SHA and changed source bytes while allowing independent workflow bumps`: `AssertionError: the canonical release commit has no reusable daily-release.yml`\n- `replacement publisher pins admit enabled publish and recovery decisions only`\n\n**Why it matters:** main still pins `pm-changelog` 2026.12.12, which the fleet holds because its regeneration rebuilds published changelog sections from tags and drops published bullets (unbraind/pm-changelog#472, fixed in 2026.12.13). On 2026-12-15 that dropped 45 published bullets in pm-jev (unbraind/pm-jev#191). pm-unit's next changelog regeneration or release preparation on 2026.12.12 risks the same.\n\n**Expected:** the tests follow the pm-ops 2026.12.15 release-workflow layout (read the pm-ops changelog between 2026.12.7 and 2026.12.15 for the provenance and publisher-pin changes) without weakening what they assert, so #89 can merge. Every published section of CHANGELOG.md must stay identical to the npm artifact's bullets after the regeneration. Do not push to the Dependabot branch: fix the tests on main, or in a separate PR that #89 then picks up."
+body: "Dependabot PR #89 (head `5525bd6`, lifted by the toolchain lift) moves `@unbrained/pm-cli` 2026.12.8 → 2026.12.14, `pm-changelog` 2026.12.12 → 2026.12.15 and `pm-ops` 2026.12.7 → 2026.12.15. Both Node test jobs fail in two pm-ops caller provenance tests ([job](https://github.com/unbraind/pm-unit/actions/runs/49504792318/job/152404060899)):\n\n- `caller provenance rejects unrelated SHA and changed source bytes while allowing independent workflow bumps`: `AssertionError: the canonical release commit has no reusable daily-release.yml`\n- `replacement publisher pins admit enabled publish and recovery decisions only`\n\n**Why it matters:** main still pins `pm-changelog` 2026.12.12, which the fleet holds because its regeneration rebuilds published changelog sections from tags and drops published bullets (unbraind/pm-changelog#472, fixed in 2026.12.13). On 2026-12-15 that dropped 45 published bullets in pm-jev (unbraind/pm-jev#191). pm-unit's next changelog regeneration or release preparation on 2026.12.12 risks the same.\n\n**Expected:** the tests follow the pm-ops 2026.12.15 release-workflow layout (read the pm-ops changelog between 2026.12.7 and 2026.12.15 for the provenance and publisher-pin changes) without weakening what they assert, so #89 can merge. Every published section of CHANGELOG.md must stay identical to the npm artifact's bullets after the regeneration. Do not push to the Dependabot branch: fix the tests on main, or in a separate PR that #89 then picks up.\n\n---\n\n### GitHub comments (1)\n\n> **@coderabbitai[bot]** (2026-12-16T04:44:52Z)\n>\n> <!-- coderabbit-ai-generated:v1 -->\n> \n> <!-- This is an auto-generated issue plan by CodeRabbit -->\n> <details>\n> <summary>🔗 Related PRs</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> unbraind/pm-unit#47 - Support reviewed semantic mappings and verify provider conformance [merged]\n> unbraind/pm-unit#38 - Keep published dependency updates in the generated changelog [merged]\n> unbraind/pm-unit#66 - Address deferred Unit review findings [merged]\n> unbraind/pm-unit#4 - pm-unit: exact units, populations and derivations for quantities in agent context [merged]\n> unbraind/pm-unit#80 - Verify the tag-dispatch Daily Release reconciliation contract [merged]\n> </dd>\n> </dl>\n> </details>\n> \n> ---\n> <details>\n> <summary>📝 Issue Planner</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> <sub>Check the box below or use the `@coderabbitai plan` command to generate an implementation plan and prompts that you can use with your favorite coding assistant.</sub>\n> \n> - [ ] <!-- {\"checkboxId\":\"8d4f2b9c-3e1a-4f7c-a9b2-d5e8f1c4a7b9\"} --> Create Plan\n> </dd>\n> </dl>\n> </details>\n> \n> \n> ---\n> <details>\n> <summary> 🧪 Issue enrichment is currently in open beta.</summary>\n> <dl>\n> <dd>\n> <br>\n> \n> \n> You can configure auto-planning by selecting labels in the issue_enrichment configuration.\n> \n> To disable automatic issue enrichment, add the following to your `.coderabbit.yaml`:\n> ```yaml\n> issue_enrichment:\n>   auto_enrich:\n>     enabled: false\n> ```\n> </dd>\n> </dl>\n> </details>\n> \n> 💬 Have feedback or questions? Drop into our [discord](https://discord.gg/coderabbit)!"
