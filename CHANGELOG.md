@@ -31,6 +31,7 @@
 ### Dependencies
 
 - Bump the dependencies group with 3 updates ([#91](https://github.com/unbraind/pm-unit/pull/91))
+- Bump the pm-toolchain group across 1 directory with 2 updates
 - Bump the dependencies group with 2 updates ([#90](https://github.com/unbraind/pm-unit/pull/90))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#76](https://github.com/unbraind/pm-unit/pull/76))
 - Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
