@@ -1,0 +1,11 @@
+id: pm-unit-86cf
+title: Adopt upstream offline callee lookup when pm-ops exposes it
+description: Track replacing the scoped release-test transport with the public pm-ops callee resolver once released.
+type: Issue
+status: open
+priority: 3
+tags[2]: "gh:unbraind/pm-ops#512",release-toolchain
+created_at: "2026-12-16T05:07:46.227Z"
+updated_at: "2026-12-16T05:07:46.227Z"
+author: codex-agent
+body: pm-ops 2026.12.15 separately launches gh and curl for a callee absent from its bundled snapshot even with PM_OPS_OFFLINE=1 and a local canonical tag resolver. The fix to the shipped validator is tracked in unbraind/pm-ops#512. This item tracks switching the pm-unit exact-source harness after that public seam is released.

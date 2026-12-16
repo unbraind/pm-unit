@@ -3,12 +3,13 @@ import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import * as installedPlanner from '../node_modules/pm-ops/dist/release-continuation.js';
 import type { ContinuationEvidence, ReleaseCandidate } from '../node_modules/pm-ops/dist/release-continuation.js';
-import { execFileSync, spawnSync } from 'node:child_process';
+import childProcess, { execFileSync, spawnSync } from 'node:child_process';
+import type { ExecFileSyncOptionsWithStringEncoding } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
+import { createRequire, syncBuiltinESMExports } from 'node:module';
 import { devNull, tmpdir } from 'node:os';
 import { basename, dirname, join, posix, resolve } from 'node:path';
-import { test } from 'node:test';
+import { mock, test } from 'node:test';
 import type { TestContext } from 'node:test';
 import { isScalar, isSeq, parseDocument, stringify } from 'yaml';
 import { parse } from '@babel/parser';
@@ -472,17 +473,40 @@ function resolveSourceImport(path: string, specifier: string): string {
   return imported;
 }
 
-/** Resolve the caller's canonical tag and trace the executable selected by that workflow. */
-function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
+/** Supply pm-ops with the tag and callee from the same local source. */
+function inspectLocalCaller(source: string, tools: ReleaseTools) {
   let tag = '', commit = '';
+  let workflowSource: string | undefined;
   const resolveTags = (name: string) => {
     tag = name;
     commit = tools.tagCommit(name);
     return { [name]: commit };
   };
-  const evidence = inspectReleaseCaller(source, resolveTags);
-  assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
-  const exactWorkflow = parseDocument(pinnedBlob(tools, commit, reusablePath), { uniqueKeys: true });
+  const execute = childProcess.execFileSync;
+  // pm-ops 2026.12.15 reads the callee separately when its snapshot lacks the SHA.
+  const transport = mock.method(childProcess, 'execFileSync', ((file: string, args: readonly string[], options: ExecFileSyncOptionsWithStringEncoding) => {
+    if (file !== 'gh' && file !== 'curl') return execute(file, args, options);
+    assert.equal(file, 'gh', 'Local caller inspection must never use curl');
+    assert.match(commit, /^[a-f0-9]{40}$/u, 'Resolve the canonical tag before reading its workflow');
+    assert.deepEqual(args, ['api', '--hostname', 'github.com', `repos/unbraind/pm-ops/contents/${reusablePath}?ref=${commit}`, '--jq', '.content']);
+    workflowSource = pinnedBlob(tools, commit, reusablePath);
+    return Buffer.from(workflowSource).toString('base64');
+  }) as typeof execute);
+  syncBuiltinESMExports();
+  try {
+    const evidence = inspectReleaseCaller(source, resolveTags);
+    assert.equal(evidence.status, 'verified', evidence.errors.join('\n'));
+  } finally {
+    transport.mock.restore();
+    syncBuiltinESMExports();
+  }
+  return { tag, commit, workflowSource: workflowSource ?? pinnedBlob(tools, commit, reusablePath) };
+}
+
+/** Resolve the caller's canonical tag and trace the executable selected by that workflow. */
+function selectWorkflowPlanner(source: string, tools: ReleaseTools) {
+  const { tag, commit, workflowSource } = inspectLocalCaller(source, tools);
+  const exactWorkflow = parseDocument(workflowSource, { uniqueKeys: true });
   assert.deepEqual(exactWorkflow.errors, []);
   const upstream = exactWorkflow.toJS() as ReusableWorkflow;
   const job = upstream.jobs?.reconcile;
@@ -803,7 +827,7 @@ function workflowFixture(path: string, additionalSteps: ReleaseStep[] = []): str
       exportProvenance, exportSigner,
     ].join('\n') },
   ];
-  return stringify({ jobs: { reconcile: { if: approvedMain, 'runs-on': 'ubuntu-latest', env, outputs, steps: [
+  return stringify({ on: { workflow_call: {} }, jobs: { reconcile: { if: approvedMain, 'runs-on': 'ubuntu-latest', env, outputs, steps: [
     setupNode(),
     ...trustedTools(),
     ...additionalSteps,

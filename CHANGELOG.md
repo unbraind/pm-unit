@@ -4,6 +4,7 @@
 
 ### Fixed
 
+- Keep December closeout entries out of the published 2026.11.6 changelog section ([pm-unit-github-2c5788c54ae6-86](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-86.toon))
 - Verify the tag-dispatch Daily Release reconciliation contract ([pm-unit-tag-dispatch-proof](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-tag-dispatch-proof.toon))
 - Directory adapter reads unit settings from normalized core settings ([pm-unit-unit-settings-section-70](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-unit-settings-section-70.toon))
 - Address the deferred Minor review findings on semantic mappings, kernel refusals and release workflow tests ([pm-unit-github-2c5788c54ae6-56](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-56.toon))
@@ -29,7 +30,8 @@
 
 ### Dependencies
 
-- Bump pm-changelog to 2026.12.12 and preserve published history
+- Bump the dependencies group with 3 updates ([#91](https://github.com/unbraind/pm-unit/pull/91))
+- Bump the dependencies group with 2 updates ([#90](https://github.com/unbraind/pm-unit/pull/90))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#76](https://github.com/unbraind/pm-unit/pull/76))
 - Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
 - Bump actions/setup-node from 7.1.0 to 7.2.0 ([#77](https://github.com/unbraind/pm-unit/pull/77))
