@@ -31,8 +31,12 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 2 updates ([#101](https://github.com/unbraind/pm-unit/pull/101))
+- Bump the pm-toolchain group with 2 updates ([#99](https://github.com/unbraind/pm-unit/pull/99))
+- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#97](https://github.com/unbraind/pm-unit/pull/97))
+- Bump the codeql-action group with 2 updates ([#96](https://github.com/unbraind/pm-unit/pull/96))
+- Bump the pm-toolchain group across 1 directory with 2 updates ([#89](https://github.com/unbraind/pm-unit/pull/89))
 - Bump the dependencies group with 3 updates ([#91](https://github.com/unbraind/pm-unit/pull/91))
-- Bump the pm-toolchain group across 1 directory with 2 updates
 - Bump the dependencies group with 2 updates ([#90](https://github.com/unbraind/pm-unit/pull/90))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#76](https://github.com/unbraind/pm-unit/pull/76))
 - Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
