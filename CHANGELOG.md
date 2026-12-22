@@ -20,6 +20,7 @@
 
 ### Other
 
+- Release workflow test pins the pm-ops source structure, not only the caller contract ([pm-unit-release-caller-contract](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-release-caller-contract.toon))
 - Keep published dependency updates in the generated changelog ([pm-unit-eyz4](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-eyz4.toon))
 - Adopt pm-cli 2026.11.22 host-aligned SDK behaviour ([pm-unit-sdk-1122](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-sdk-1122.toon))
 - Apply Fleet CI v2 quick PR and deep tiers ([pm-unit-ci-v2](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-ci-v2.toon))
@@ -31,8 +32,12 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 2 updates ([#101](https://github.com/unbraind/pm-unit/pull/101))
+- Bump the pm-toolchain group with 2 updates ([#99](https://github.com/unbraind/pm-unit/pull/99))
+- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#97](https://github.com/unbraind/pm-unit/pull/97))
+- Bump the codeql-action group with 2 updates ([#96](https://github.com/unbraind/pm-unit/pull/96))
+- Bump the pm-toolchain group across 1 directory with 2 updates ([#89](https://github.com/unbraind/pm-unit/pull/89))
 - Bump the dependencies group with 3 updates ([#91](https://github.com/unbraind/pm-unit/pull/91))
-- Bump the pm-toolchain group across 1 directory with 2 updates
 - Bump the dependencies group with 2 updates ([#90](https://github.com/unbraind/pm-unit/pull/90))
 - Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#76](https://github.com/unbraind/pm-unit/pull/76))
 - Bump the pm-toolchain group with 3 updates ([#78](https://github.com/unbraind/pm-unit/pull/78))
