@@ -4,14 +4,14 @@
 
 ### Fixed
 
-- Pass the release-workflow provenance tests with pm-ops 2026.12.15 so the toolchain can leave pm-changelog 2026.12.12 ([pm-unit-github-2c5788c54ae6-92](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-92.toon))
-- Keep December closeout entries out of the published 2026.11.6 changelog section ([pm-unit-github-2c5788c54ae6-86](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-86.toon))
+- Verify release workflow provenance with pm-ops 2026.12.15 ([pm-unit-github-2c5788c54ae6-92](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-92.toon))
+- Keep the published 2026.11.6 changelog section immutable (pm-changelog 2026.12.12 + repaired release tag) ([pm-unit-github-2c5788c54ae6-86](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-86.toon))
 - Verify the tag-dispatch Daily Release reconciliation contract ([pm-unit-tag-dispatch-proof](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-tag-dispatch-proof.toon))
 - Directory adapter reads unit settings from normalized core settings ([pm-unit-unit-settings-section-70](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-unit-settings-section-70.toon))
-- Address the deferred Minor review findings on semantic mappings, kernel refusals and release workflow tests ([pm-unit-github-2c5788c54ae6-56](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-56.toon))
-- Native harness expects a read-output budget on unit create and blocks the host upgrade ([pm-unit-github-2c5788c54ae6-52](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-52.toon))
-- Unmet spec criteria: domain declarations, provider conformance, and daily OIDC publication ([pm-unit-github-2c5788c54ae6-40](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-40.toon))
-- Generated issue sync flips the existing changelog heading and fails its own gate ([pm-unit-github-2c5788c54ae6-36](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-36.toon))
+- Address deferred Unit review findings ([pm-unit-github-2c5788c54ae6-56](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-56.toon))
+- Separate Unit host refusals from package budget tests ([pm-unit-github-2c5788c54ae6-52](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-52.toon))
+- Support reviewed semantic mappings and verify provider conformance ([pm-unit-github-2c5788c54ae6-40](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-40.toon))
+- Keep the issue sync changelog aligned with its gate ([pm-unit-github-2c5788c54ae6-36](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-36.toon))
 - Node 22 revert proof misses TAP UnitRefusal failures ([pm-unit-wasm](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-wasm.toon))
 
 ### Security
@@ -32,6 +32,8 @@
 
 ### Dependencies
 
+- Bump the dependencies group across 1 directory with 4 updates
+- Bump the pm-toolchain group with 2 updates ([#103](https://github.com/unbraind/pm-unit/pull/103))
 - Bump the pm-toolchain group with 2 updates ([#101](https://github.com/unbraind/pm-unit/pull/101))
 - Bump the pm-toolchain group with 2 updates ([#99](https://github.com/unbraind/pm-unit/pull/99))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#97](https://github.com/unbraind/pm-unit/pull/97))
