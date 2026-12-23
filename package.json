@@ -55,8 +55,8 @@
     "@unbrained/pm-cli": ">=2026.11.24"
   },
   "devDependencies": {
-    "@babel/eslint-parser": "8.1.7",
-    "@babel/parser": "8.1.7",
+    "@babel/eslint-parser": "8.1.8",
+    "@babel/parser": "8.1.9",
     "@babel/plugin-syntax-typescript": "8.1.5",
     "@types/istanbul-lib-coverage": "^2.0.6",
     "@types/istanbul-lib-instrument": "^1.7.8",
@@ -71,10 +71,10 @@
     "istanbul-lib-instrument": "^6.0.3",
     "istanbul-lib-report": "^3.0.1",
     "istanbul-reports": "^3.2.0",
-    "jscpd": "5.4.3",
+    "jscpd": "5.4.4",
     "pm-changelog": "2026.12.19",
     "pm-ops": "2026.12.19",
-    "typescript": "7.0.2",
+    "typescript": "7.1.2",
     "yaml": "2.9.1"
   },
   "keywords": [
