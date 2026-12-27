@@ -5,7 +5,7 @@ import { createExtensionCommandSdk, fitOutputEnvelope, writeSettingsSection } fr
 import { PmClient } from '@unbrained/pm-cli/sdk/core';
 import extension, { createQuantitySet, recordQuantity, deriveQuantity, readQuantitySet, readState, quantityPacket, createDirectoryHost, digest, envelope, fitEnvelope, UnitRefusal } from '../dist/index.js';
 import { runCommand, inputJson } from '../dist/src/commands.js';
-import { refusalEnvelope, wire } from '../dist/src/output.js';
+import { fitsBudget, refusalEnvelope, wire } from '../dist/src/output.js';
 import { persistedSchemaPort } from '../dist/src/host.js';
 import type { UnitResult } from '../dist/index.js';
 import type { CommandHandlerContext } from '@unbrained/pm-cli/sdk/authoring';
@@ -235,4 +235,29 @@ test('an explicit budget is not refused by an invalid stored budget setting', as
   const sdk = createExtensionCommandSdk(pmRoot, native);
   const direct = await runCommand('packet', { command: 'unit packet', args: [id], options, global: {}, pm_root: pmRoot, sdk }) as UnitResult;
   assert.equal(direct.refusal?.code, 'invalid_input');
+});
+
+test('a packet page shrinks to the token budget and its cursor walks every row once', async t => {
+  const { host, pmRoot, id } = await fixture(t); let { revision } = await readQuantitySet(host, id);
+  for (let index = 0; index < 6; index++) revision = (await recordQuantity(host, { id, op: `row-${index}`, revision, quantity: observation(`row-${index}`) })).revision;
+  const ext = await createExtensionTestHarness(extension, { capabilities: ['commands', 'schema', 'renderers'] }); t.after(() => ext.deactivate());
+  /** Run one packet page and return its result, or the refusal. */
+  const page = async (options: Record<string, unknown>, global: Record<string, unknown> = {}) => { const ran = await ext.runCommand({ command: 'unit packet', args: [id], options, global, pmRoot }); if (ran.cause) throw ran.cause; return ran.result as UnitResult; };
+  const all = await quantityPacket(host, { id, limit: 100 }); assert.ok(all.total > 3);
+  /** Measure the complete envelope of a page with `limit` rows. */
+  const tokens = async (limit: number) => fitEnvelope(host, envelope(await quantityPacket(host, { id, limit })), 8192).output_fit.estimated_tokens;
+  const budget = String(Math.ceil((await tokens(1) + await tokens(100)) / 2));
+  for (const transport of [{ options: { budget }, global: {} }, { options: {}, global: { outputBudget: budget } }]) {
+    const seen: unknown[] = []; let cursor: string | null = null; let pages = 0;
+    do {
+      const result = await page({ limit: '100', ...transport.options, ...(cursor ? { cursor } : {}) }, transport.global); assert.ok(result.ok && result.data && 'rows' in result.data, JSON.stringify(result.refusal));
+      const { rows, returned, omitted, total, continuation } = result.data; seen.push(...rows); assert.equal(rows.length, returned); assert.equal(seen.length + omitted, total); assert.equal(result.returned, returned);
+      cursor = continuation; pages++; assert.ok(returned > 0 && pages <= total);
+    } while (cursor);
+    assert.ok(pages > 1, 'the budget is too small for all rows'); assert.deepEqual(seen, all.rows);
+  }
+  const refused = await page({ limit: '100', budget: '50' }); assert.equal(refused.refusal?.code, 'output_budget');
+  const minimum = refused.refusal?.details.minimum_usable_budget; assert.ok(typeof minimum === 'number'); const single = await page({ limit: '100', budget: String(minimum) }); assert.equal(single.returned, 1, 'the refusal names what one row needs');
+  for (let size = 1; size <= all.total; size++) assert.equal((await quantityPacket(host, { id, limit: 100 }, row => row.returned <= size)).returned, size);
+  assert.throws(() => fitsBudget({ fitOutputEnvelope: () => { throw new Error('broken fitter'); } }, envelope(all), 8192), /broken fitter/);
 });
