@@ -66,6 +66,11 @@ export function fitEnvelope(host: Pick<Host, 'fitOutputEnvelope'>, value: UnitRe
   }
 }
 
+/** Tell whether the complete envelope fits, without hiding any other failure. */
+export function fitsBudget(host: Pick<Host, 'fitOutputEnvelope'>, value: UnitResult, budget: number): boolean {
+  try { fitEnvelope(host, value, budget); return true; } catch (error) { if (error instanceof UnitRefusal && error.code === 'output_budget') return false; throw error; }
+}
+
 /** Refuse host post-processing that removed or compacted mandatory quantity context. */
 export function renderOutput(value: unknown, format: 'json' | 'toon'): string {
   const object = value !== null && typeof value === 'object' ? value as Record<string, unknown> : {};

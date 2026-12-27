@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### Added
+
+- unit packet returns as many quantities as fit the token budget ([pm-unit-packet-fits-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-packet-fits-budget.toon))
+
 ### Fixed
 
 - Verify release workflow provenance with pm-ops 2026.12.15 ([pm-unit-github-2c5788c54ae6-92](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-92.toon))
@@ -32,7 +36,10 @@
 
 ### Dependencies
 
-- Bump the dependencies group across 1 directory with 4 updates
+- Bump pm-changelog ([#106](https://github.com/unbraind/pm-unit/pull/106))
+- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#105](https://github.com/unbraind/pm-unit/pull/105))
+- Bump the pm-toolchain group with 2 updates ([#104](https://github.com/unbraind/pm-unit/pull/104))
+- Bump the dependencies group across 1 directory with 4 updates ([#100](https://github.com/unbraind/pm-unit/pull/100))
 - Bump the pm-toolchain group with 2 updates ([#103](https://github.com/unbraind/pm-unit/pull/103))
 - Bump the pm-toolchain group with 2 updates ([#101](https://github.com/unbraind/pm-unit/pull/101))
 - Bump the pm-toolchain group with 2 updates ([#99](https://github.com/unbraind/pm-unit/pull/99))

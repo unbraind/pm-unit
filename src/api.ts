@@ -5,6 +5,7 @@ import { insist, UnitRefusal, refusal } from './errors.ts';
 import { parse, digest, canonical, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQuantityInputSchema, ConvertQuantityInputSchema, CompareQuantitiesInputSchema, ExplainQuantityInputSchema, QuantityPacketInputSchema, DeclarePartitionInputSchema, DeclareDomainInputSchema } from './schema.ts';
 import type { QuantitySet, Quantity, Expression, DerivationWitness, CreateQuantitySetInput, RecordQuantityInput, DeriveQuantityInput, ConvertQuantityInput, CompareQuantitiesInput, ExplainQuantityInput, QuantityPacketInput, DeclarePartitionInput, DomainDeclaration, DeclareDomainInput } from './schema.ts';
 import { readState, normalizeQuantity, quantity, convert, incompatibility, orderInUnits, evaluate, units, expressionDeclaration, validateDeclaration, previewMapping, reviewedOperands, semanticMappingRemedy } from './kernel.ts';
+import type { UnitData } from './output.ts';
 /** Native committed receipt retains historical result separately from the current revision. */
 export interface UnitMutationReceipt {
   /** Canonical native identity. */
@@ -200,8 +201,12 @@ export function explanation(state: QuantitySet, key: string, seen = new Set<stri
 export async function explainQuantity(host: Host, raw: ExplainQuantityInput) {
   const input = parse(ExplainQuantityInputSchema, raw); const owner = await readQuantitySet(host, input.id); return { owner_id: owner.id, revision: owner.revision, ...explanation(owner.state, input.quantity), freshness: 'unknown' as const };
 }
-/** Build a revision-bound packet with explicit omission counts and an opaque query-bound cursor. */
-export async function quantityPacket(host: Host, raw: QuantityPacketInput) {
+/**
+ * Build a revision-bound packet with explicit omission counts and an opaque query-bound cursor.
+ * It holds as many whole rows, up to the limit, as `fits` accepts. If not even one row fits, the page holds one, so that
+ * the caller can report what it needs. The continuation stays bound to the requested limit, not to the shorter page.
+ */
+export async function quantityPacket(host: Host, raw: QuantityPacketInput, fits: (page: QuantityPacket) => boolean = () => true): Promise<QuantityPacket> {
   const input = parse(QuantityPacketInputSchema, raw); const owner = await readQuantitySet(host, input.id); const query = digest({ owner_id: owner.id, quantity: input.quantity, limit: input.limit, projection: 'full-witness-v1' }); let offset = 0;
   if (input.cursor !== undefined) {
     let decoded: unknown; try { decoded = JSON.parse(Buffer.from(input.cursor, 'base64url').toString('utf8')) as unknown; } catch { throw new UnitRefusal('stale_cursor', 'Cursor is malformed', 'Restart unit packet without a cursor'); }
@@ -211,8 +216,16 @@ export async function quantityPacket(host: Host, raw: QuantityPacketInput) {
   }
   const ids = input.quantity === undefined ? [...owner.state.observations.map(row => row.quantity_id), ...owner.state.derivations.map(row => row.quantity.quantity_id)].sort() : [input.quantity];
   insist(offset <= ids.length, 'stale_cursor', 'Cursor offset is outside this query', 'Restart unit packet');
-  const rows = ids.slice(offset, offset + input.limit).map(key => explanation(owner.state, key)); const next = offset + rows.length;
-  return { owner_id: owner.id, revision: owner.revision, rows, returned: rows.length, omitted: ids.length - next, total: ids.length, continuation: next < ids.length ? Buffer.from(canonical({ revision: owner.revision, query, offset: next })).toString('base64url') : null };
+  const explained = ids.slice(offset, offset + input.limit).map(key => explanation(owner.state, key));
+  /** Build the page with the first `size` rows after the offset. */
+  const page = (size: number): QuantityPacket => {
+    const rows = explained.slice(0, size); const next = offset + rows.length;
+    return { owner_id: owner.id, revision: owner.revision, rows, returned: rows.length, omitted: ids.length - next, total: ids.length, continuation: next < ids.length ? Buffer.from(canonical({ revision: owner.revision, query, offset: next })).toString('base64url') : null };
+  };
+  const full = page(explained.length); if (full.returned < 2 || fits(full)) return full;
+  let low = 1; let high = full.returned - 1;
+  while (low < high) { const middle = Math.ceil((low + high) / 2); if (fits(page(middle))) low = middle; else high = middle - 1; }
+  return page(low);
 }
 
 /** Exact read-only conversion result with unchanged population context. */
@@ -222,4 +235,4 @@ export type QuantityComparison = Awaited<ReturnType<typeof compareQuantities>>;
 /** Complete exact dependency witness at one selected owner revision. */
 export type QuantityDerivation = Awaited<ReturnType<typeof explainQuantity>>;
 /** Revision-bound page with complete witnesses and omission counts. */
-export type QuantityPacket = Awaited<ReturnType<typeof quantityPacket>>;
+export type QuantityPacket = Extract<UnitData, { rows: unknown }>;
