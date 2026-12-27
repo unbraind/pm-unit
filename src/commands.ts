@@ -6,7 +6,7 @@ import { parse, CreateQuantitySetInputSchema, RecordQuantityInputSchema, DeriveQ
 import { directoryCapabilities, persistedSchemaPort } from './host.ts';
 import type { Host } from './host.ts';
 import { insist, refusal, UnitRefusal } from './errors.ts';
-import { envelope, fitEnvelope, refusalEnvelope, renderOutput } from './output.ts';
+import { envelope, fitEnvelope, fitsBudget, refusalEnvelope, renderOutput } from './output.ts';
 import type { UnitData } from './output.ts';
 import { DEFAULT_UNIT_SETTINGS, integer, validateUnitSettings } from './settings.ts';
 /** Refuse empty, repeated or non-scalar CLI guards before dispatch. */
@@ -52,7 +52,7 @@ export async function runCommand(command: string, ctx: CommandHandlerContext): P
     } else if (command === 'convert') data = await convertQuantity(host, { id, quantity: scalar(flags.quantity), to: scalar(flags.to) } as Parameters<typeof convertQuantity>[1]);
     else if (command === 'compare') data = await compareQuantities(host, { id, left: scalar(flags.left), right: scalar(flags.right), declaration_id: flags.declaration === undefined ? undefined : scalar(flags.declaration), across_windows: flags.acrossWindows as boolean | undefined });
     else if (command === 'explain') data = await explainQuantity(host, { id, quantity: scalar(flags.quantity) });
-    else { insist(command === 'packet', 'invalid_input', 'Unknown unit command'); data = await quantityPacket(host, { id, quantity: flags.quantity === undefined ? undefined : scalar(flags.quantity), limit: integer(ctx.global.outputLimit ?? flags.limit, 20), cursor: flags.cursor === undefined ? ctx.global.outputCursor : scalar(flags.cursor) }); }
+    else { insist(command === 'packet', 'invalid_input', 'Unknown unit command'); data = await quantityPacket(host, { id, quantity: flags.quantity === undefined ? undefined : scalar(flags.quantity), limit: integer(ctx.global.outputLimit ?? flags.limit, 20), cursor: flags.cursor === undefined ? ctx.global.outputCursor : scalar(flags.cursor) }, page => fitsBudget(host, envelope(page), budget)); }
     return fitEnvelope(host, envelope(data), budget);
   } catch (error) { return fitEnvelope({ fitOutputEnvelope: ctx.sdk?.fitOutputEnvelope }, refusalEnvelope(refusal(error)), DEFAULT_UNIT_SETTINGS.output_budget); }
 }
