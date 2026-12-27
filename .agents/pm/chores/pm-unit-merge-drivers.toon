@@ -1,0 +1,22 @@
+id: pm-unit-merge-drivers
+title: Merge tracker files of parallel branches without conflicts
+description: "Two branches that change the same item ended in a merge conflict, because this package never registered the merge drivers of pm. The rollout to the other packages happened before this one existed."
+type: Chore
+status: closed
+priority: 2
+tags[2]: merge,tracker
+created_at: "2026-12-27T02:59:06.993Z"
+updated_at: "2026-12-27T02:59:10.766Z"
+closed_at: "2026-12-27T02:59:09.740Z"
+completed_at: "2026-12-27T02:59:09.740Z"
+author: claude-orchestrator
+acceptance_criteria: npm install registers the drivers; two branches that each add a comment to one item merge without a conflict and keep both; Git stays optional
+resolution: The canonical launcher of pm-ops runs in the npm prepare hook and registers the drivers that .gitattributes names
+expected_result: Two branches with a comment on the same item merge cleanly
+actual_result: "Before the change the item and its history conflicted; with it the merge succeeds and both comments remain. The health check still does not require the drivers, so the package works without Git"
+files[3]{path,scope}:
+  .gitattributes,project
+  package.json,project
+  scripts/prepare-merge-driver.ts,project
+close_reason: Parallel branches merge their tracker files cleanly
+body: ""
