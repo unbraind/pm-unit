@@ -2,12 +2,19 @@ id: pm-unit-compatibility
 title: Reviewed semantic compatibility declarations
 description: ""
 type: Feature
-status: open
+status: closed
 priority: 2
 tags[1]: later
 created_at: "2026-11-06T20:20:20.419Z"
-updated_at: "2026-11-06T20:20:20.419Z"
+updated_at: "2026-12-28T15:56:45.020Z"
+closed_at: "2026-12-28T15:56:45.002Z"
+completed_at: "2026-11-09T14:59:31.000Z"
 author: codex-astra
 acceptance_criteria: Versioned evidence-backed compatibility mappings pin immutable source and review identities; Explicit context boundaries and symmetric or directional mapping rules are shared by evaluation and previews; Legacy records remain readable and real no-git SDK tests cover refusal allowlist concurrency and crash replay with behavioral revert proofs
 parent: pm-unit-release
+release: v2026.11.06
+resolution: "Reviewed compatibility declarations pinned operands and review evidence, and shared direction and context rules across evaluation and preview."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: ARCHITECTURE.md:17; src/kernel.ts:119; test/domain.test.ts:106"
+close_reason: "Reviewed compatibility declarations pinned operands and review evidence, and shared direction and context rules across evaluation and preview."
 body: ""

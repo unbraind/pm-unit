@@ -3,15 +3,18 @@ title: Node 22 revert proof misses TAP UnitRefusal failures
 description: "test/revert.acceptance.ts treats a safeguard removal as behavioral only when the child output matches AssertionError, a missing expected rejection, or UnitRefusal followed by a colon. Node 22's test runner prints the refusal as TAP fields name and error, so the same behavioral failure is rejected and the release gate stays red."
 type: Issue
 pm_format_version: 2
-status: in_progress
+status: closed
 priority: 1
 tags[2]: ci,tests
 created_at: "2026-11-17T18:28:32.192Z"
-updated_at: "2026-11-17T22:42:00.112Z"
+updated_at: "2026-12-28T15:56:59.044Z"
+closed_at: "2026-12-28T15:56:59.013Z"
+completed_at: "2026-11-17T23:56:24.000Z"
 author: pi-glm
 repro_steps: "On Node 22, run npm run test:revert. The context-compatibility removal is the failing case."
-expected_result: A behavioral UnitRefusal on Node 22 and Node 26 is classified as behavioral. Syntax errors and module load errors are still rejected.
-actual_result: "Node 22 prints not ok for comparison refuses dimensions kinds subjects populations digests and windows, and that output does not match the colon-suffixed UnitRefusal pattern. Node 26 passes."
+resolution: "The revert proof recognized Node 22 TAP refusal fields, and both Node majors passed the full restored proof."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: test/revert-failure.ts:6; test/revert-failure.test.ts:5; .agents/pm/issues/pm-unit-wasm.toon"
 comments[5]{created_at,author,text}:
   "2026-11-17T18:28:51.282Z",pi-glm,"Reproduced on Node 22.19.0 and Node 26.13.0. Node 22 TAP splits the refusal into name and error fields, so UnitRefusal: does not occur. Node 26 spec output contains UnitRefusal: Unit dimensions differ. A load failure is ERR_MODULE_NOT_FOUND plus error: test failed, and a syntax failure is SyntaxError. Neither has the behavioral name field."
   "2026-11-17T22:13:28.587Z",codex-sol,"Rechecking the actual output for normalization and context mutations. The initial classifier change stopped on Node 26 normalization, so both reporters need coverage for assertions as well as refusal errors."
@@ -42,4 +45,5 @@ tests[2]:
     updated_at: "2026-11-17T22:33:24.313Z"
 docs[1]{path,scope}:
   ARCHITECTURE.md,project
+close_reason: "The revert proof recognized Node 22 TAP refusal fields, and both Node majors passed the full restored proof."
 body: "Node 22 default reporter emits name: UnitRefusal and error: Unit dimensions differ. Node 26 spec reporter emits UnitRefusal: Unit dimensions differ. The classifier must accept both and still reject syntax and load failures."

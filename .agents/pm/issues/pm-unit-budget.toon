@@ -2,12 +2,19 @@ id: pm-unit-budget
 title: Read the stored budget setting only when no explicit budget is given
 description: "Validate a stored output_budget only when no explicit budget transport is supplied; retain refusal of invalid fallback values. "
 type: Issue
-status: in_progress
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-unit#12"
 created_at: "2026-11-09T20:06:08.507Z"
-updated_at: "2026-11-10T22:42:04.447Z"
+updated_at: "2026-12-28T15:56:51.372Z"
+closed_at: "2026-12-28T15:56:51.351Z"
+completed_at: "2026-11-11T05:50:54.000Z"
 author: codex-agent
+release: v2026.11.06
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
+resolution: "Duplicate of the entry for this item, which the changelog already lists. Explicit budgets bypassed stored fallback validation, while invalid stored fallback values still refused."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: src/commands.ts:37; test/contracts.test.ts:196; .agents/pm/issues/pm-unit-budget.toon"
 comments[9]{created_at,author,text}:
   "2026-11-09T20:06:11.457Z",codex-agent,"Continuation inspection found no existing fix item, remote fix branch or PR. Plan: add lazy budget selection and real SDK-settings regressions for both explicit transports; verify behavioral reverts and targeted gates."
   "2026-11-09T20:12:00.968Z",codex-agent,"Implemented lazy stored-budget fallback for package --budget and host --output-budget, including unbounded; selected fallback values over 8192 refuse, while invalid explicit inputs still refuse. Searched all package source: no other eager stored-setting fallback remains. Isolated behavioral revert: restoring only src/commands.ts from the base and rebuilding makes 'an explicit budget is not refused by an invalid stored budget setting' fail (exit 1); restoring the fixed implementation and rebuilding passes (exit 0). Focused contracts: 7/7 passed; npm run typecheck and npm run lint passed; linked tests executed successfully through pinned pm."
@@ -39,4 +46,5 @@ tests[2]:
       source_ref: fix/explicit-budget-over-stored-setting
 docs[1]{path,scope}:
   CHANGELOG.md,project
+close_reason: "Duplicate of the entry for this item, which the changelog already lists. Explicit budgets bypassed stored fallback validation, while invalid stored fallback values still refused."
 body: ""

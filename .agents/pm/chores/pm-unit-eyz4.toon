@@ -2,14 +2,19 @@ id: pm-unit-eyz4
 title: Keep published dependency updates in the generated changelog
 description: "Published dependency bullets disappear when a changelog entry point regenerates history without --dependency-updates. Every package changelog invocation must pass that flag, and a regression must fail if an entry point drops it."
 type: Chore
-status: in_progress
+status: closed
 priority: 2
 tags: []
 created_at: "2026-11-24T00:59:46.883Z"
-updated_at: "2026-11-24T01:01:33.313Z"
+updated_at: "2026-12-28T15:56:39.456Z"
+closed_at: "2026-12-28T15:56:39.434Z"
+completed_at: "2026-11-24T02:22:10.000Z"
 author: codex-agent
 estimated_minutes: 30
 acceptance_criteria: "Every package changelog entry point passes --dependency-updates.; Regeneration keeps the dependency bullets main already published, and a disposable revert of the flag fails the new regression."
+resolution: "Changelog generation and checks kept published dependency bullets alongside tracker notes, with a regression for the flag."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: package.json:41; test/release-workflow.test.ts:79; CHANGELOG.md"
 comments[2]{created_at,author,text}:
   "2026-11-24T00:59:59.756Z",codex-agent,"Every package changelog script invoked pm-changelog without --dependency-updates. The fix adds the flag to changelog, changelog:full, changelog:check, and release:notes, and a regression that fails if any of those entry points drops it."
   "2026-11-24T01:01:15.986Z",codex-agent,"Regeneration restored 14 published dependency bullets versus main and dropped none. Release notes for the current window include those 14 bullets. Removing only the flag from the package scripts in a disposable copy fails the new regression with an assertion on changelog. Typecheck, lint, identity, privacy corpus, changelog check, and the package changelog tests passed."
@@ -23,4 +28,5 @@ tests[3]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "npm run identity:check",project,codex-agent,"2026-11-24T01:01:14.512Z",local_mutation,fix/changelog-keep-dependency-updates
 docs[1]{path,scope}:
   CHANGELOG.md,project
+close_reason: "Changelog generation and checks kept published dependency bullets alongside tracker notes, with a regression for the flag."
 body: ""

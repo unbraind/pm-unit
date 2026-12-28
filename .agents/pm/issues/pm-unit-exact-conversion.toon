@@ -2,12 +2,19 @@ id: pm-unit-exact-conversion
 title: Convert admitted exact quantities without intermediate overflow
 description: "Issue #6: identity conversion must normalize directly, and compatible-unit scaling must reduce the factor ratio before multiplying. Reject only oversized exact final results; cover both component boundaries and public SDK read paths."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-unit#6"
 created_at: "2026-11-06T17:49:46.669Z"
-updated_at: "2026-11-06T21:35:26.840Z"
+updated_at: "2026-12-28T15:56:54.451Z"
+closed_at: "2026-12-28T15:56:54.437Z"
+completed_at: "2026-11-06T21:31:03.000Z"
 author: codex-sol
+release: v2026.11.06
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
+resolution: "Duplicate of pm-unit-github-2c5788c54ae6-6, which the changelog already lists. Exact conversions normalized identity and reduced compatible scale factors before checking the final result size."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: src/kernel.ts:78; test/domain.test.ts:561"
 comments[6]{created_at,author,text}:
   "2026-11-06T17:50:14.937Z",codex-sol,"Confirmed main 0578835 still fails: built public convert returns limit_exceeded for 80-digit GB and h identity conversions; m identity succeeds. Source applies checked source-to-base multiplication before destination division. Plan: normalize identity directly, reduce source/destination factor ratio before one multiplication, and verify both component boundaries with an independent oracle plus real SDK non-git tracker reads."
   "2026-11-06T17:51:09.554Z",codex-sol,"Failing-test proof before the fix: node --test --test-concurrency=2 test/conversion-boundary.test.ts failed all three tests (identity property, compatible-unit oracle property, real SDK conversion/self-comparison). Implemented direct rational normalization for identity and one multiplication by the pre-reduced scale ratio; no precision threshold changed."
@@ -23,4 +30,6 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   npm run build && node --test --test-concurrency=2 test/conversion-boundary.test.ts,project,codex-sol,"2026-11-06T17:51:19.629Z",local_mutation,exact-conversion-without-intermediate-overflow
 docs[1]{path,scope}:
   README.md,project
+close_reason: "Duplicate of pm-unit-github-2c5788c54ae6-6, which the changelog already lists. Exact conversions normalized identity and reduced compatible scale factors before checking the final result size."
+duplicate_of: pm-unit-github-2c5788c54ae6-6
 body: ""
