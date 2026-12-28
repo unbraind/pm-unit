@@ -24,6 +24,8 @@
 
 ### Other
 
+- Explain every option in the help ([pm-unit-option-help](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-option-help.toon))
+- Merge tracker files of parallel branches without conflicts ([pm-unit-merge-drivers](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-merge-drivers.toon))
 - Release workflow test pins the pm-ops source structure, not only the caller contract ([pm-unit-release-caller-contract](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-release-caller-contract.toon))
 - Keep published dependency updates in the generated changelog ([pm-unit-eyz4](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-eyz4.toon))
 - Adopt pm-cli 2026.11.22 host-aligned SDK behaviour ([pm-unit-sdk-1122](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-sdk-1122.toon))
@@ -32,10 +34,11 @@
 ### Closed
 
 - Closed: Daily gated issue sync is failing ([pm-unit-github-2c5788c54ae6-63](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-63.toon))
-- Closed: Valid 80-digit quantities fail identity conversion and self-comparison due to intermediate overflow ([pm-unit-github-2c5788c54ae6-6](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-6.toon))
+- Closed: Valid 80-digit quantities fail identity conversion and self-comparison due to intermediate overflow ([pm-unit-github-2c5788c54ae6-6](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-6.toon)) (recorded late, declared release v2026.11.06)
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 2 updates ([#110](https://github.com/unbraind/pm-unit/pull/110))
 - Bump pm-changelog ([#106](https://github.com/unbraind/pm-unit/pull/106))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#105](https://github.com/unbraind/pm-unit/pull/105))
 - Bump the pm-toolchain group with 2 updates ([#104](https://github.com/unbraind/pm-unit/pull/104))
