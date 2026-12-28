@@ -7,13 +7,13 @@ status: closed
 priority: 1
 tags[2]: ci,tests
 created_at: "2026-11-17T18:28:32.192Z"
-updated_at: "2026-12-28T15:56:59.044Z"
+updated_at: "2026-12-28T16:33:17.140Z"
 closed_at: "2026-12-28T15:56:59.013Z"
 completed_at: "2026-11-17T23:56:24.000Z"
 author: pi-glm
 repro_steps: "On Node 22, run npm run test:revert. The context-compatibility removal is the failing case."
 resolution: "The revert proof recognized Node 22 TAP refusal fields, and both Node majors passed the full restored proof."
-expected_result: The acceptance criteria of this item are met on main.
+expected_result: A behavioral UnitRefusal on Node 22 and Node 26 is classified as behavioral. Syntax errors and module load errors are still rejected.
 actual_result: "Checked on main on 2026-12-23: test/revert-failure.ts:6; test/revert-failure.test.ts:5; .agents/pm/issues/pm-unit-wasm.toon"
 comments[5]{created_at,author,text}:
   "2026-11-17T18:28:51.282Z",pi-glm,"Reproduced on Node 22.19.0 and Node 26.13.0. Node 22 TAP splits the refusal into name and error fields, so UnitRefusal: does not occur. Node 26 spec output contains UnitRefusal: Unit dimensions differ. A load failure is ERR_MODULE_NOT_FOUND plus error: test failed, and a syntax failure is SyntaxError. Neither has the behavioral name field."
