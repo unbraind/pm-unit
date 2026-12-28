@@ -4,6 +4,7 @@
 
 ### Added
 
+- Reviewed semantic compatibility declarations ([pm-unit-compatibility](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-compatibility.toon)) (recorded late, declared release v2026.11.06)
 - unit packet returns as many quantities as fit the token budget ([pm-unit-packet-fits-budget](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/features/pm-unit-packet-fits-budget.toon))
 
 ### Fixed
@@ -24,12 +25,15 @@
 
 ### Other
 
+- Adopt the released reusable Daily Release caller ([pm-unit-release-caller-rollout](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-release-caller-rollout.toon)) (recorded late, declared release v2026.11.06)
 - Explain every option in the help ([pm-unit-option-help](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-option-help.toon))
 - Merge tracker files of parallel branches without conflicts ([pm-unit-merge-drivers](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-merge-drivers.toon))
+- Adopt a Daily Release pin with a fail-closed npm publisher action gate ([pm-unit-publish-action-gate](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-publish-action-gate.toon))
 - Release workflow test pins the pm-ops source structure, not only the caller contract ([pm-unit-release-caller-contract](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-release-caller-contract.toon))
+- Adopt the December pm-toolchain group for gated issue sync ([pm-unit-bdzc](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-bdzc.toon))
 - Keep published dependency updates in the generated changelog ([pm-unit-eyz4](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-eyz4.toon))
 - Adopt pm-cli 2026.11.22 host-aligned SDK behaviour ([pm-unit-sdk-1122](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-sdk-1122.toon))
-- Apply Fleet CI v2 quick PR and deep tiers ([pm-unit-ci-v2](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-ci-v2.toon))
+- Use the unbrained commit identity ([pm-unit-identity-unbrained](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-identity-unbrained.toon))
 
 ### Closed
 

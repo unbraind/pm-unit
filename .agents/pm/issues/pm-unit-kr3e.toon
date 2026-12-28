@@ -2,13 +2,20 @@ id: pm-unit-kr3e
 title: Refuse sparse arrays longer than the traversal budget before schema validation
 description: "guardSubmitted bounded visited entries but not array length, so a sparse new Array(2 ** 31) passed the guard and schema validation would iterate every empty slot before the schema's max check. Same class CodeRabbit raised on pm-reduce (fixed there in bf3dff0); pm-case and pm-glossary already bound array length."
 type: Issue
-status: in_progress
+status: closed
 priority: 1
 tags[3]: dos,input-guard,privacy
 created_at: "2026-11-09T12:57:32.952Z"
-updated_at: "2026-11-10T21:02:17.032Z"
+updated_at: "2026-12-28T15:56:57.566Z"
+closed_at: "2026-12-28T15:56:57.543Z"
+completed_at: "2026-11-10T22:11:17.000Z"
 author: "harness:claude-code"
 acceptance_criteria: Arrays longer than 32768 are refused with invalid_input before validation; a regression covers 2^31 and 32769 (refused) and 64 (allowed) and fails on revert.
+release: v2026.11.06
+repro_steps: The description and the first comments of this item record how the problem was reproduced before the fix.
+resolution: "Duplicate of the entry for this item, which the changelog already lists. Oversized sparse arrays were refused before schema traversal, with regressions for both invalid lengths and the valid boundary case."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: src/schema.ts:133; test/core.test.ts:178; .agents/pm/issues/pm-unit-kr3e.toon"
 comments[8]{created_at,author,text}:
   "2026-11-09T12:57:36.523Z","harness:claude-code","Revert proof: the new test 'guardSubmitted refuses sparse arrays whose length exceeds the traversal budget' fails without the bound and passes with it; test/core.test.ts passes in full."
   "2026-11-09T15:09:54.605Z","harness:claude-code","Class follow-up from CodeRabbit on pm-screen (PRRT_kwDOVll0Ws61TTim): a per-array cap still let many arrays just below it add up to millions of slots (127 x 32768). The guard now charges every array's length to one aggregate slot budget (262144) shared across the input, passed through the recursion, so no set of arrays can make schema validation unbounded. Full suite 82/82; 'guardSubmitted charges every array slot against one aggregate traversal budget' fails against main's guard and passes restored."
@@ -61,4 +68,5 @@ tests[5]:
       created_at: "2026-11-10T20:55:52.155Z"
       source_kind: local_mutation
       source_ref: fix/bound-sparse-array-length
+close_reason: "Duplicate of the entry for this item, which the changelog already lists. Oversized sparse arrays were refused before schema traversal, with regressions for both invalid lengths and the valid boundary case."
 body: ""

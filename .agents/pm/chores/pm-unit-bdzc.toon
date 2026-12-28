@@ -2,12 +2,17 @@ id: pm-unit-bdzc
 title: Adopt the December pm-toolchain group for gated issue sync
 description: Make the grouped dependency upgrade pass while preserving the changelog and release caller safety gates.
 type: Chore
-status: open
+status: closed
 priority: 2
 tags[1]: "gh:unbraind/pm-unit#64"
 created_at: "2026-12-07T12:30:04.882Z"
-updated_at: "2026-12-07T12:34:20.701Z"
+updated_at: "2026-12-28T15:56:38.029Z"
+closed_at: "2026-12-28T15:56:38.015Z"
+completed_at: "2026-12-07T13:00:27.000Z"
 author: codex-sol
+resolution: "The grouped toolchain update kept gated issue sync and release guards, with regression results across three Node majors."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: test/release-workflow.test.ts:2; package.json:66; .agents/pm/chores/pm-unit-bdzc.toon"
 comments[4]{created_at,author,text}:
   "2026-12-07T12:30:20.792Z",codex-sol,"Merged the main branch containing PR #66 into the Dependabot branch. Reproduce the changelog and offline caller suites with the exact dependency pins, compare failures against the released tool contracts, and keep the workflow pin independent unless evidence makes that impossible."
   "2026-12-07T12:32:13.571Z",codex-sol,"pm-changelog 2026.12.4 treats Unreleased-only drift as advisory. The regression continues to assert heading preservation, identical bytes on rerun, and unchanged tracker and changelog bytes after default and strict checks. pm-ops 2026.12.4 requires a tag-continuation-compatible caller before the provenance, adapter, reconciliation and runtime assertions can run. Adopted its documented optional publication-commit declaration and approval grammar, retaining the release opt-in and the existing workflow SHA."
@@ -25,5 +30,6 @@ tests[4]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   "npm run changelog:check",project,codex-sol,"2026-12-07T12:32:44.495Z",local_mutation,dependabot/npm_and_yarn/pm-toolchain-826c6a8069
 docs[1]{path,scope}:
   docs/release-caller-rollout.md,project
+close_reason: "The grouped toolchain update kept gated issue sync and release guards, with regression results across three Node majors."
 github_url: "https://github.com/unbraind/pm-unit/pull/64"
 body: ""

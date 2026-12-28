@@ -2,12 +2,17 @@ id: pm-unit-ci-v2
 title: Apply Fleet CI v2 quick PR and deep tiers
 description: "Preserve required checks and release contracts while reducing repeated PR work. Companion: pm-cli-website-dyhg."
 type: Task
-status: in_progress
+status: closed
 priority: 2
 tags[3]: ci,"gh:unbraind/pm-unit#23",performance
 created_at: "2026-11-15T14:39:55.722Z"
-updated_at: "2026-11-16T07:41:33.241Z"
+updated_at: "2026-12-28T15:57:00.465Z"
+closed_at: "2026-12-28T15:57:00.443Z"
+completed_at: "2026-11-16T09:23:39.000Z"
 author: codex-sol
+resolution: "Duplicate of the entry for this item, which the changelog already lists. Quick and deep CI preserved required checks and release contracts, with hosted results recorded for the required jobs."
+expected_result: The acceptance criteria of this item are met on main.
+actual_result: "Checked on main on 2026-12-23: .github/workflows/ci.yml:22; .github/workflows/ci-deep.yml:27; .agents/pm/tasks/pm-unit-ci-v2.toon"
 comments[8]{created_at,author,text}:
   "2026-11-15T14:41:32.552Z",codex-sol,"Required checks confirmed: test (22), test (26), codeql. CodeQL stays unfiltered. Model quick depth keeps the original first 50/500 sequences with 50-case batch boundaries and generated operation totals. Integer property sweep selects a 25/201 prefix plus explicit zero/positive boundary regressions. Precision digit-boundary and capacity/privacy fixtures remain exhaustive. Full npm/Bun matrix moves to deep CI with scale 3 and 120-minute caps. Harness watchdogs round up to integer milliseconds; product contracts unchanged."
   "2026-11-15T14:42:14.737Z",codex-sol,"Historical successful main run 43656921036: full model 32.731 s; packed acceptance 33.504 s; hosted execution 2m01s (22), 4m50s (26). Job logs retrieved through the jobs endpoint after an empty gh run view log. Packed tests already prove Bun project install and bunx CLI/extension use, so retain graph-install smoke. Documentation path checks identity and corpus privacy plus the core privacy/input-guard cases after prerequisite compilation. Strict health installs clone-local drivers; plain tracker fixture isolates global PM settings. PR timeout 15 minutes; deep remains 120."
@@ -40,4 +45,5 @@ tests[5]{command,scope,timeout_seconds,provenance{author,created_at,source_kind,
   "npm run typecheck && npm run lint && npm run build:test && PM_TEST_DEPTH=quick node --test --test-concurrency=2 test/ci-tiers.test.ts test/workflow.test.ts test/release-workflow.test.ts",project,600,codex-sol,"2026-11-16T07:28:21.396Z",local_mutation,ci/v2-template-followup
 docs[1]{path,scope}:
   docs/ci-tiers.md,project
+close_reason: "Duplicate of the entry for this item, which the changelog already lists. Quick and deep CI preserved required checks and release contracts, with hosted results recorded for the required jobs."
 body: ""
