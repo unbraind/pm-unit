@@ -25,6 +25,7 @@
 
 ### Other
 
+- Measure release scripts in the coverage gate ([pm-unit-release-script-coverage](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-release-script-coverage.toon))
 - Adopt the released reusable Daily Release caller ([pm-unit-release-caller-rollout](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-release-caller-rollout.toon)) (recorded late, declared release v2026.11.06)
 - Explain every option in the help ([pm-unit-option-help](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/tasks/pm-unit-option-help.toon))
 - Merge tracker files of parallel branches without conflicts ([pm-unit-merge-drivers](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/chores/pm-unit-merge-drivers.toon))
