@@ -29,29 +29,13 @@
 
 import { resolve } from "node:path";
 
-import { auditPublishAttestation, report, verify } from "pm-ops/attestation";
+import { report, verify } from "pm-ops/attestation";
 
-import { isMainInvocation } from "./main-invocation.ts";
+import { commandRoot, isMainInvocation } from "./main-invocation.ts";
 
-/** Expose the fleet auditor for behavioral package tests. */
-export { auditPublishAttestation, verify };
-
-/**
- * Verify and report, but only when this module is the process entry point.
- *
- * The guard is a function rather than a bare `if` at module scope so the suite
- * can execute both answers. A bare `if` leaves its own body unreachable from any
- * in-process test, which is how an entry point quietly stops running.
- *
- * @param argv - The process argv to judge.
- * @param moduleUrl - This module's `import.meta.url`.
- * @param root - Repository root to verify.
- * @returns True when the verifier ran.
- */
-export function runIfMain(argv: string[], moduleUrl: string, root: string): boolean {
-  if (!isMainInvocation(argv, moduleUrl)) return false;
-  report(verify(root), /** Forward safe auditor output to the command stream. */ (line) => process.stdout.write(`${line}\n`), /** Preserve the auditor exit status without terminating imports. */ (code) => { process.exitCode = code; });
-  return true;
+if (isMainInvocation(process.argv, import.meta.url)) {
+  const root = commandRoot(process.argv[2] ?? resolve(import.meta.dirname, ".."));
+  if (root !== undefined) {
+    report(verify(root), line => process.stdout.write(`${line}\n`), code => { process.exitCode = code; });
+  }
 }
-
-runIfMain(process.argv, import.meta.url, resolve(import.meta.dirname, ".."));

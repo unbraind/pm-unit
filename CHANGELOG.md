@@ -42,6 +42,7 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 2 updates ([#114](https://github.com/unbraind/pm-unit/pull/114))
 - Bump the pm-toolchain group with 2 updates ([#110](https://github.com/unbraind/pm-unit/pull/110))
 - Bump pm-changelog ([#106](https://github.com/unbraind/pm-unit/pull/106))
 - Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#105](https://github.com/unbraind/pm-unit/pull/105))
