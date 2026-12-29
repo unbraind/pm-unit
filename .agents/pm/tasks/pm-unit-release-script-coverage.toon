@@ -1,0 +1,32 @@
+id: pm-unit-release-script-coverage
+title: Measure release scripts in the coverage gate
+description: ""
+type: Task
+status: closed
+priority: 2
+tags[2]: coverage,testing
+created_at: "2026-12-29T21:50:09.942Z"
+updated_at: "2026-12-29T23:18:20.459Z"
+closed_at: "2026-12-29T23:18:18.330Z"
+completed_at: "2026-12-29T23:18:18.330Z"
+author: codex-agent
+acceptance_criteria: "All release scripts have full statement, branch, function and line coverage apart from any named runner exception."
+resolution: "The gate measures all scripts, also in child processes, at 100 percent"
+expected_result: The acceptance criteria hold
+actual_result: "The gate file is that of pm-case, where 12 of 12 random inverted conditions are caught; 4 of 4 tried here are caught too"
+comments[2]{created_at,author,text}:
+  "2026-12-29T21:50:26.773Z",codex-agent,Use the Istanbul preload proven in pm-case and pm-glossary. Keep the existing native tracker health fixture and use real scratch Git and npm pack inputs for the remaining launchers.
+  "2026-12-29T22:00:15.943Z",codex-agent,"Quick-depth coverage passed 143 tests before in 252.60 seconds and 151 after in 263.50 seconds. The after report measures 9 runtime modules and 11 release scripts at 100 percent in each dimension. All ten negative controls failed as expected, including the original coverage and attestation launchers, removed child collectors and disabled refusals. The restored linked tests passed 11 cases and the selected core privacy tests passed 2. Removed unused docstring injection defaults and the unused attestation wrapper and re-exports."
+files[6]{path,scope}:
+  package.json,project
+  scripts/coverage-gate.ts,project
+  scripts/docstring-gate.ts,project
+  scripts/inventory.ts,project
+  scripts/verify-release-publish-attestation.ts,project
+  test/script-gates.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/script-gates.test.ts test/corpus-privacy.test.ts,project,codex-agent,"2026-12-29T21:54:33.697Z",local_mutation,test/cover-release-scripts
+docs[1]{path,scope}:
+  docs/ci-tiers.md,project
+close_reason: Checked by the orchestrator with its own tests
+body: ""
