@@ -105,6 +105,6 @@ export function register(api: ExtensionApi): void {
     });
     const examples = name === 'compare' ? [example, example + ' --declaration <id>'] : [example];
     if (name === 'compare') flags.push({ long: '--across-windows', value_type: 'boolean', value_validation: 'strict', description: SWITCHES['across-windows'] });
-    api.registerCommand(defineCommand({ ...(['convert', 'compare', 'explain', 'packet'].includes(name) ? { read_output: { row_keys: [] } } : {}), name: `unit ${name}`, description, intent: 'Preserve exact quantities and their declared population context', arguments: args.map(arg => ({ name: arg, required: true, description: 'Id of a quantity set; pm list-all --type QuantitySet shows them' })), flags, examples, run: ctx => runCommand(name, ctx) }));
+    api.registerCommand(defineCommand({ ...(['convert', 'compare', 'explain', 'packet'].includes(name) ? { read_output: { row_keys: [] } } : {}), name: `unit ${name}`, description, intent: 'Preserve exact quantities and their declared population context', arguments: args.map(arg => ({ name: arg, required: true, description: 'Id of a quantity set. Run pm list --all --type QuantitySet to find it' })), flags, examples, run: ctx => runCommand(name, ctx) }));
   }
 }

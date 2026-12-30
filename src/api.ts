@@ -25,15 +25,30 @@ export interface UnitMutationReceipt {
   /** Explicit recovery classification. */
   outcome: 'committed';
 }
-/** Selected authorized owner read; no corpus scan or schema mutation. */
-export async function readQuantitySet(host: Host, id: string): Promise<Snapshot> {
+const OWNER_REMEDY = 'Run pm list --all --type QuantitySet and use a listed id';
+
+/** Read the owner's state and lifecycle metadata at the same native revision. */
+async function readOwner(host: Host, id: string) {
   capable(host);
   try {
     const got = await host.client.get(id, { outputInclude: 'full', outputBudget: 'unbounded', outputLimit: 'unbounded' });
     insist('item' in got && 'item_hash' in got && typeof got.item_hash === 'string', 'incomplete_read', 'The host omitted the selected owner revision', 'Obtain a full authorized owner read');
-    insist(got.item.type === 'QuantitySet', 'invalid_record', 'Selected item is not a QuantitySet');
-    return { id: got.item.id, revision: got.item_hash, state: readState(got.item.unit_state) };
-  } catch (error) { if (refusal(error).code === 'item_not_found') throw new UnitRefusal('not_found', 'Quantity set was not found', 'Select an existing authorized owner'); throw refusal(error); }
+    insist(got.item.type === 'QuantitySet', 'invalid_record', 'Selected item is not a QuantitySet', OWNER_REMEDY);
+    const snapshot = { id: got.item.id, revision: got.item_hash, state: readState(got.item.unit_state) };
+    return { snapshot, status: got.item.status, closedAt: got.item.closed_at };
+  } catch (error) { if (refusal(error).code === 'item_not_found') throw new UnitRefusal('not_found', 'Quantity set was not found', OWNER_REMEDY); throw refusal(error); }
+}
+/** Read a selected quantity set without changing its lifecycle state. */
+export async function readQuantitySet(host: Host, id: string): Promise<Snapshot> {
+  return (await readOwner(host, id)).snapshot;
+}
+
+/** Respect native terminal status roles and closure metadata from older ports. */
+async function isTerminalOwner(host: Host, status: string | undefined, closedAt: string | undefined): Promise<boolean> {
+  if (status !== undefined && host.client.schemaShowStatus) {
+    return (await host.client.schemaShowStatus(status)).status.roles.includes('terminal');
+  }
+  return Boolean(closedAt) || status === 'closed' || status === 'canceled';
 }
 /** Optional instrumented process boundary; no authoritative state is stored here. */
 async function boundary(host: Host, step: string): Promise<void> { await host.boundary?.(step); }
@@ -118,8 +133,10 @@ function evaluateForWrite(state: QuantitySet, expression: Expression, legacy = s
 async function mutate(host: Host, input: ReturnType<typeof RecordQuantityInputSchema.parse> | ReturnType<typeof DeriveQuantityInputSchema.parse> | ReturnType<typeof DeclareDomainInputSchema.parse>, kind: 'record' | 'derive' | 'declare'): Promise<UnitMutationReceipt> {
   try {
     for (let attempt = 1; attempt <= 3; attempt++) {
-      const snapshot = await readQuantitySet(host, input.id); await boundary(host, 'after_read'); const normalized = { ...input, id: snapshot.id };
+      const { snapshot, status, closedAt } = await readOwner(host, input.id);
+      await boundary(host, 'after_read'); const normalized = { ...input, id: snapshot.id };
       const previous = replay(snapshot.state, input.op, normalized); if (previous) return await receipt(host, snapshot.id, previous, true, attempt);
+      insist(!await isTerminalOwner(host, status, closedAt), 'owner_terminal', 'Quantity set is closed', 'Reopen the set or record in a new QuantitySet');
       if (attempt === 1) insist(snapshot.revision === input.revision, 'revision_conflict', 'Caller revision is stale', 'Reread the owner and explicitly review the request');
       const state = structuredClone(snapshot.state); const next = appendMutation(state, input);
       const operation = remember(state, input.op, normalized, kind, next.identity, next.content, next.precisionPolicy);

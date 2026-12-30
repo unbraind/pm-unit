@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { encode } from '@toon-format/toon';
-import { fitOutputEnvelope, OutputEnvelopeFitError } from '@unbrained/pm-cli/sdk';
+import { fitOutputEnvelope } from '@unbrained/pm-cli/sdk';
+import type { OutputEnvelopeFitError } from '@unbrained/pm-cli/sdk';
 import { QuantityInputSchema, DerivationSchema, DerivationWitnessSchema, CommittedResultSchema, DomainDeclarationSchema, SemanticCompatibilitySchema, parse } from './schema.ts';
 import { UnitRefusal, insist, exitCode } from './errors.ts';
 import type { Host } from './host.ts';
@@ -45,6 +46,10 @@ export function envelope(data: UnitData): UnitResult {
 export function refusalEnvelope(error: UnitRefusal): UnitResult {
   return { schema_version: 1, ok: false, exit_code: exitCode(error.code, error.nativeExit), refusal: { code: error.code, message: error.message, remedy: error.remedy, retryable: error.retryable, details: error.details }, owner_id: null, revision: null, operation_id: null, replayed: false, scope: 'selected_owner', completeness: 'selected_owner', returned: 0, omitted: 0, source_revisions: [], warnings: [], continuation: null };
 }
+/** Recognize host fitter errors across the MCP and package SDK bundles. */
+function isEnvelopeFitError(error: unknown): error is OutputEnvelopeFitError {
+  return error instanceof RangeError && error.name === 'OutputEnvelopeFitError';
+}
 /** Fit the complete transport, preserving mandatory dependency and denominator witnesses. */
 export function fitEnvelope(host: Pick<Host, 'fitOutputEnvelope'>, value: UnitResult, budget = 1600) {
   parse(UnitResultSchema, value, true); insist(Number.isSafeInteger(budget) && budget > 0, 'invalid_input', 'Budget must be a positive integer');
@@ -54,13 +59,13 @@ export function fitEnvelope(host: Pick<Host, 'fitOutputEnvelope'>, value: UnitRe
     const result = measure(Math.min(budget, 8192));
     insist(result.renderings.every(rendering => rendering.bytes <= 32768), 'output_budget', 'Envelope exceeds 32 KiB', 'Reduce --output-limit or select one --quantity'); return result.envelope;
   } catch (error) {
-    if (!(error instanceof OutputEnvelopeFitError)) throw error;
+    if (!isEnvelopeFitError(error)) throw error;
     insist(error.minimum_tokens !== undefined, 'backend_unsupported', 'Host fitter omitted the minimum retry budget', 'Use a conforming host fitter');
     let minimum = error.minimum_tokens;
     for (;;) {
       if (minimum > 8192) throw new UnitRefusal('output_budget', 'Mandatory witnesses exceed the hard ceiling', 'Reduce --output-limit or partition the quantity set', { minimum_usable_budget: null, required_estimated_tokens: minimum });
       try { measure(minimum); break; }
-      catch (failure) { if (!(failure instanceof OutputEnvelopeFitError)) throw failure; insist(failure.minimum_tokens !== undefined && failure.minimum_tokens > minimum, 'backend_unsupported', 'Host returned an unusable retry hint'); minimum = failure.minimum_tokens; }
+      catch (failure) { if (!isEnvelopeFitError(failure)) throw failure; insist(failure.minimum_tokens !== undefined && failure.minimum_tokens > minimum, 'backend_unsupported', 'Host returned an unusable retry hint'); minimum = failure.minimum_tokens; }
     }
     throw new UnitRefusal('output_budget', 'Mandatory witnesses do not fit', `Repeat the original request with --budget ${minimum}, or pass this budget to the SDK fitter`, { minimum_usable_budget: minimum, retry_shape: `--budget ${minimum}` });
   }
