@@ -9,6 +9,7 @@
 
 ### Fixed
 
+- Make the first pm-unit session work ([pm-unit-first-use](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-first-use.toon))
 - Verify release workflow provenance with pm-ops 2026.12.15 ([pm-unit-github-2c5788c54ae6-92](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-92.toon))
 - Keep the published 2026.11.6 changelog section immutable (pm-changelog 2026.12.12 + repaired release tag) ([pm-unit-github-2c5788c54ae6-86](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-86.toon))
 - Verify the tag-dispatch Daily Release reconciliation contract ([pm-unit-tag-dispatch-proof](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-tag-dispatch-proof.toon))
