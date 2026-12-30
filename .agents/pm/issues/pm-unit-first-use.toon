@@ -2,12 +2,17 @@ id: pm-unit-first-use
 title: Make the first pm-unit session work
 description: "Exercise the published and packed packages through the documented setup, native tracker lifecycle, SDK and MCP."
 type: Issue
-status: open
+status: closed
 priority: 2
 tags: []
 created_at: "2026-12-30T02:03:31.016Z"
-updated_at: "2026-12-30T02:15:17.258Z"
+updated_at: "2026-12-30T02:27:40.583Z"
+closed_at: "2026-12-30T02:27:38.635Z"
+completed_at: "2026-12-30T02:27:38.635Z"
 author: codex-agent
+resolution: The quickstart runs from an empty project; closed items take no new records; time stamps with an offset are accepted; missing ids say how to find the right one
+expected_result: The acceptance criteria hold
+actual_result: "Own run of the README blocks with the packed package: every command of the quickstart works"
 comments[3]{created_at,author,text}:
   "2026-12-30T02:08:04.584Z",codex-agent,"Published npm/Git and packed Bun/plain installs activated on pm 2026.12.29. The README shell treats <hash> as redirection and later examples start with missing observations. Fresh tests reproduce built-in and custom terminal writes, UTC-offset rejection and a missing-owner remedy without a lookup command. A misspelled flag fails with exit 2. CLI-created owners accept SDK writes; two simultaneous CLI appends both committed."
   "2026-12-30T02:14:59.806Z",codex-agent,"Before the fixes, the four lifecycle, timestamp and discovery tests failed on their target assertions. With those fixes present and the original fitter left in place, the real stdio MCP test failed with outcome_unknown. After recognizing the host fitter error across bundles, all five pass. Default packet output can now page instead of returning a write-retry remedy on a read."
@@ -24,4 +29,5 @@ tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
   node --test --test-concurrency=2 test/first-use.test.ts,project,codex-agent,"2026-12-30T02:11:37.696Z",local_mutation,fix/first-use-1230
 docs[1]{path,scope}:
   README.md,project
+close_reason: Checked by the orchestrator with its own tests
 body: ""
