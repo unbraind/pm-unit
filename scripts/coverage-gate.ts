@@ -40,20 +40,26 @@ for (const file of files) {
 }
 
 writeFileSync(join(output, 'modules.json'), JSON.stringify(Object.fromEntries(modules)));
+writeFileSync(join(output, 'load.mjs'), `
+import { readFileSync } from 'node:fs';
+export const files = new Set(${JSON.stringify([...modules.keys()])});
+let modules;
+export function load(url, context, nextLoad) {
+  if (!files.has(url)) return nextLoad(url, context);
+  modules ??= JSON.parse(readFileSync(new URL('./modules.json', import.meta.url), 'utf8'));
+  return { format: 'module', source: modules[url], shortCircuit: true };
+}
+`);
+// The daily release runs on the oldest supported Node. In 22.19 any load hook of registerHooks breaks CommonJS packages
+// such as ESLint. register works there, and it is deprecated from Node 26 on.
 const preload = join(output, 'collect.mjs');
 writeFileSync(preload, `
-import { readFileSync, writeFileSync } from 'node:fs';
-import { registerHooks } from 'node:module';
+import { writeFileSync } from 'node:fs';
+import { register, registerHooks } from 'node:module';
 import { pathToFileURL } from 'node:url';
-const files = new Set(${JSON.stringify([...modules.keys()])});
-let modules;
-registerHooks({
-  load(url, context, nextLoad) {
-    if (!files.has(url)) return nextLoad(url, context);
-    modules ??= JSON.parse(readFileSync(new URL('./modules.json', import.meta.url), 'utf8'));
-    return { format: 'module', source: modules[url], shortCircuit: true };
-  },
-});
+import { files, load } from './load.mjs';
+if (process.versions.node.startsWith('22.')) register('./load.mjs', import.meta.url);
+else registerHooks({ load });
 process.on('exit', () => {
   const counters = Object.entries(globalThis.__coverage__ ?? {});
   const own = counters.filter(([file]) => files.has(pathToFileURL(file).href));
