@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#92","github_author:unbraind"
 created_at: "2026-12-16T04:44:21Z"
-updated_at: "2026-12-16T14:39:21.990Z"
+updated_at: "2026-12-30T10:54:55.400Z"
 closed_at: "2026-12-16T05:18:01Z"
 completed_at: "2026-12-16T05:18:01Z"
 author: pm-github
+release: v2026.12.30
 resolution: Implemented and merged in #93 (5f5b44a).
 expected_result: The change described by this item is on main.
 actual_result: "Merged in #93 as 5f5b44a; checks successful at head 13cf4bb: CodeQL, codeql, test (22), test (26)."
@@ -30,7 +31,7 @@ github_closed_at: "2026-12-16T05:18:01Z"
 github_created_at: "2026-12-16T04:44:21Z"
 github_link_only: false
 github_number: 92
-github_release: ""
+github_release: v2026.12.30
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-16T05:18:01Z"

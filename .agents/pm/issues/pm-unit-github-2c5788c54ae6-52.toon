@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#52","github_author:unbraind"
 created_at: "2026-12-01T00:51:59Z"
-updated_at: "2026-12-03T02:34:46.298Z"
+updated_at: "2026-12-30T10:54:54.697Z"
 closed_at: "2026-12-02T22:24:40Z"
 completed_at: "2026-12-02T22:24:40Z"
 author: pm-github
+release: v2026.12.30
 comments[9]{created_at,author,text}:
   "2026-12-02T16:02:13.698Z",codex-agent,"On the #50 pm-cli 2026.11.28 pin the native all-command test reproduced 0 of 1 with read_output_surface_unsupported at unit create. The explicit-budget policy test passed 1 of 1. Convert, compare, explain and packet already declare singleton read_output. Keep the producer policy, verify all four writers including declare with typed host refusals, and exercise the package-only tiny budget independently."
   "2026-12-02T16:05:28.826Z",codex-agent,"Eleven disposable reversions produced the expected failures. Removing each of the four existing read declarations caused read_output_surface_unsupported. Adding a read declaration to each of create, record, declare or derive broke the typed host-refusal assertion. Restoring the universal budget to the tiny package-budget test restored the original host refusal. Removing the command inventory independently from README and ARCHITECTURE failed the documentation test. The restored native contract and documentation tests passed 2 of 2. Invalid native budgets test host admission separately from raw package guards."
@@ -42,7 +43,7 @@ github_closed_at: "2026-12-02T22:24:40Z"
 github_created_at: "2026-12-01T00:51:59Z"
 github_link_only: false
 github_number: 52
-github_release: ""
+github_release: v2026.12.30
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-02T22:24:40Z"

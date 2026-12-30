@@ -7,10 +7,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#40","github_author:unbraind"
 created_at: "2026-11-24T19:11:45Z"
-updated_at: "2026-12-03T02:34:46.158Z"
+updated_at: "2026-12-30T10:54:54.537Z"
 closed_at: "2026-12-02T08:27:22Z"
 completed_at: "2026-12-02T08:27:22Z"
 author: pm-github
+release: v2026.12.30
 comments[54]{created_at,author,text}:
   "2026-11-29T12:43:19.237Z",codex-agent,"Baseline aceaa39 has no public domain declaration operation. Its strict partition schema rejects a reviewed semantic mapping, and capability admission succeeds with authorization and owner snapshot explicitly false. Run 45436158753 retained a verified candidate but failed npm OIDC preflight; the public registry still lists version 2026.11.6 without dist.attestations. Implement pinned semantic mappings for comparison and subtraction, exercise real independent provider clients, and verify the caller-side release contract. Publication needs owner action."
   "2026-11-29T12:43:22.963Z",codex-agent,"Semantic declaration, provider and release planner fixtures now pass separately (5, 3 and 8 tests). The injected fixture authorizes an owner on two independently opened native SDK sessions. The installed continuation planner blob matches the caller commit byte-for-byte (a158c3da7b902cd21214ecbdb0e90729891e379d). Owner publication is tracked separately in #46."
@@ -211,7 +212,7 @@ github_closed_at: "2026-12-02T08:27:22Z"
 github_created_at: "2026-11-24T19:11:45Z"
 github_link_only: false
 github_number: 40
-github_release: ""
+github_release: v2026.12.30
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-02T08:27:22Z"
