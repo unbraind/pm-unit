@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#86","github_author:unbraind"
 created_at: "2026-12-12T18:32:59Z"
-updated_at: "2026-12-13T17:57:34.060Z"
+updated_at: "2026-12-30T10:54:55.278Z"
 closed_at: "2026-12-12T23:41:07Z"
 completed_at: "2026-12-12T23:41:07Z"
 author: pm-github
+release: v2026.12.30
 comments[10]{created_at,author,text}:
   "2026-12-12T22:28:49.898Z",codex-agent,"Reproduced with pm-changelog 2026.12.7: the regenerated 2026.11.6 block includes pm-unit-aefa and PR #76. Published npm block SHA256 is 4db5975dcfcc2413a4092a5ff9b414d26dea8c521a910924913bc83288ce3728; main has 3c9b01bc6c153509a6149278fe8b60728e878e27626251e8b85d6496686e677c. Both origin and the worktree expose zero release tags. The first-parent November 15 source changelog matches the registry artifact byte for byte."
   "2026-12-12T22:29:40.482Z",codex-agent,"Pin-only trial with pm-changelog 2026.12.12 still puts both records under 2026.11.6 in the tagless repository. The native immutable-history path needs a Git publication boundary. Registry metadata has no gitHead; the verified source evidence is first-parent 9520ad1f7303c57ddcbb27918d52afa0f5451916, the latest main commit at npm publication whose complete changelog equals the archive."
@@ -37,7 +38,7 @@ github_closed_at: "2026-12-12T23:41:07Z"
 github_created_at: "2026-12-12T18:32:59Z"
 github_link_only: false
 github_number: 86
-github_release: ""
+github_release: v2026.12.30
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-12T23:41:07Z"

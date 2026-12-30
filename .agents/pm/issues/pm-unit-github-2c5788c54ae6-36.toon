@@ -6,10 +6,11 @@ status: closed
 priority: 2
 tags[2]: "gh:unbraind/pm-unit#36","github_author:unbraind"
 created_at: "2026-11-22T12:13:39Z"
-updated_at: "2026-12-01T21:25:18.487Z"
+updated_at: "2026-12-30T10:54:54.357Z"
 closed_at: "2026-12-01T00:14:45Z"
 completed_at: "2026-12-01T00:14:45Z"
 author: pm-github
+release: v2026.12.30
 comments[4]{created_at,author,text}:
   "2026-11-30T23:35:40.669Z",codex-agent,"Reused the imported issue. The original generated head changed the release heading to Unreleased; the replacement generated head used the newer reusable workflow and passed both Node jobs. This change will make the caller own one renderer invocation for generation and verification, with a regression using a real tracker."
   "2026-11-30T23:43:53.563Z",codex-agent,"Reproduced exact historical generated head a260f27e7fcc72f5166574af5edc77dfd0c77f17 with its pinned dependencies. The legacy --no-pending-release invocation produced Unreleased and retained the closed issue. The checker exited 1 with tracker_changed. Caller-policy regeneration restored 2026.11.6 - 2026-11-06, kept the Closed entry, passed the checker and produced identical bytes on repeat. Both Node jobs passed on the replacement generated head 5037f454378c67c9f414649087fa3f6514656fe9."
@@ -30,7 +31,7 @@ github_closed_at: "2026-12-01T00:14:45Z"
 github_created_at: "2026-11-22T12:13:39Z"
 github_link_only: false
 github_number: 36
-github_release: ""
+github_release: v2026.12.30
 github_state: closed
 github_state_reason: completed
 github_updated_at: "2026-12-01T00:14:45Z"
