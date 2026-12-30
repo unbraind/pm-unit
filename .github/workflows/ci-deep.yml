@@ -40,7 +40,8 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7
         with:
-          node-version: ${{ matrix.node-version }}
+          # The daily release runs on this exact version, and 22.19 behaves differently from later ones.
+          node-version: ${{ matrix.node-version == 22 && '22.19.0' || matrix.node-version }}
           cache: ${{ runner.environment == 'github-hosted' && 'npm' || '' }}
 
       - name: Setup Bun
