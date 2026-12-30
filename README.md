@@ -1,41 +1,72 @@
 # pm-unit
 
-Numbers are context. `120` loses its meaning when an agent forgets seconds versus minutes, an endpoint versus a fleet, or a cohort versus its cached subset. pm-unit keeps exact quantities, declared populations, windows and source revisions together in native tracker items. Comparisons can explicitly abstain; derivations retain their operands and denominator witnesses.
-
-This is an unpublished first-release candidate. The commands below apply after the maintainer publishes it, or with the locally packed tarball substituted for `pm-unit`.
+pm-unit stores exact measurements in a pm tracker. Each measurement keeps its unit, meaning, population, time window and source revision. Comparisons explain when the evidence cannot support an order.
 
 ## Install
+
+Choose one setup in a new project directory. Use pm 2026.11.24 or newer and Node 22.19 or newer, or use Bun.
 
 ```sh
 npm install pm-unit @unbrained/pm-cli
 npx --no-install pm init quantities --defaults --agent-guidance skip --no-merge-fence
 npx --no-install pm package install ./node_modules/pm-unit
+pm() { npx --no-install pm "$@"; }
+runtime=node
 ```
 
 ```sh
 bun add pm-unit @unbrained/pm-cli
 bunx --bun --no-install pm init quantities --defaults --agent-guidance skip --no-merge-fence
 bunx --bun --no-install pm package install ./node_modules/pm-unit
+pm() { bunx --bun --no-install pm "$@"; }
+runtime=bun
 ```
 
-For an existing tracker, run `pm package install npm:pm-unit`. Use `pm unit --help`, `npx --no-install pm unit --help`, or `bunx --bun --no-install pm unit --help`. Unit requires `@unbrained/pm-cli` 2026.11.24 or newer. Node >=22.19 and native Bun are supported.
+In an existing tracker with pm on your PATH, run `pm package install npm:pm-unit` and set `runtime=node`. The shell function above lets you use the same examples with a locally installed pm.
+
+## Record and convert a measurement
+
+Run this in the same shell. It creates a source item, creates a quantity set and records a synthetic checkout measurement. Use different IDs and operation keys when you start a separate measurement.
+
+```sh
+pm create --id receipt --type Task --title 'Checkout timing' --description 'The checkout took 120 seconds.'
+source_hash=$(pm get receipt --json | "$runtime" -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).item_hash')
+population_hash=$("$runtime" -p 'require("node:crypto").createHash("sha256").update("demo checkout requests").digest("hex")')
+
+birth=$(pm unit create --id ledger --op birth --input '{"title":"Measurements","quantity_set_key":"requests"}' --json)
+revision=$(printf '%s' "$birth" | "$runtime" -p 'JSON.parse(require("node:fs").readFileSync(0, "utf8")).revision')
+pm unit record ledger --revision "$revision" --op observed-1 --input - <<JSON
+{
+  "quantity": {
+    "quantity_id": "elapsed",
+    "value": {"numerator": "120", "denominator": "1"},
+    "unit_code": "s",
+    "semantic_kind": "elapsed_latency",
+    "subject_ref": "checkout",
+    "population_key": "demo-requests",
+    "population_digest": "$population_hash",
+    "time_window": "2026-11-05T00:00Z/2026-11-06T00:00Z",
+    "acquisition": "reported",
+    "observed_at": "2026-11-06T00:00:00Z",
+    "provenance": [{"item_id":"quantities-receipt","item_hash":"$source_hash","field_pointer":"/description"}]
+  }
+}
+JSON
+
+pm unit convert ledger --quantity elapsed --to min
+pm unit explain ledger --quantity elapsed
+pm unit packet ledger --output-limit 10
+```
+
+The conversion returns 2 minutes. In an existing tracker, use the actual source item ID from `pm get receipt --json` in the provenance. For real measurements, use a digest that identifies the population definition or snapshot.
 
 ## Commands
 
-Every command defaults to compact TOON and accepts native `--json`. JSON and TOON contain the same versioned envelope. `schema_version: 2` marks a comparison, explanation or packet containing a semantic mapping witness. Other success payloads and refusals use version 1. Mutations take an explicit operation key. Record, declare and derive also take the native owner revision.
+Run `pm unit --help` for the command list. Use `pm list --all --type QuantitySet` to find set IDs and `pm unit packet ledger` to find quantity IDs and the current set revision. Copy that `revision` into `record`, `declare` or `derive`. A closed set remains readable and accepts replay of an already committed operation. Reopen it or create a new set for a fresh write.
 
-| Command | Example | Effect |
-| --- | --- | --- |
-| create | `pm unit create --id ledger --op birth --input '{"title":"Measurements","quantity_set_key":"requests"}'` | Create one native QuantitySet |
-| record | `pm unit record ledger --revision <hash> --op observed-1 --input -` | Append an immutable observation from stdin |
-| declare | `pm unit declare ledger --revision <hash> --op review-1 --input -` | Pin a reviewed partition or semantic mapping with evidence |
-| derive | `pm unit derive ledger --revision <hash> --op ratio-1 --input '{"quantity_id":"pass-rate","expression":{"op":"divide","left":"passed","right":"total"}}'` | Pin an exact binary derivation |
-| convert | `pm unit convert ledger --quantity elapsed --to min` | Convert exactly, read only |
-| compare | `pm unit compare ledger --left elapsed --right summed` | Order compatible values or explain refusal |
-| explain | `pm unit explain ledger --quantity pass-rate` | Preserve the complete dependency witness |
-| packet | `pm unit packet ledger --output-limit 10` | Return a revision-bound page |
+Use `declare` to pin a reviewed partition or mapping and `derive` to save a formula over observations already in the set. The examples below show the required inputs. Output defaults to TOON and accepts `--json`. A comparison, explanation or packet with a semantic mapping uses `schema_version: 2`. Other results use version 1.
 
-By default comparisons require the same dimension, semantic kind, subject and declared population (key and digest). A difference only in `time_window` returns `window_mismatch` with an opt-in remedy. To order the same population across windows:
+By default comparisons require the same dimension, semantic kind, subject, declared population and window. After recording `yesterday` and `today` with the same population and different windows, you can order them explicitly:
 
 ```sh
 pm unit compare ledger --left yesterday --right today --across-windows --json
@@ -45,28 +76,7 @@ The SDK equivalent is `compareQuantities(host, {id:'ledger', left:'yesterday', r
 
 The public [Wikimedia daily API](https://wikimedia.org/api/rest_v1/metrics/pageviews/per-article/en.wikipedia/all-access/user/TypeScript/daily/20240101/20240102) reports **722** and **965** page views for the TypeScript article on English Wikipedia on January 1 and 2, 2024. The pinned response in `test/fixtures/daily-pageviews.json` reproduces a default `window_mismatch` and explicit ordering `-1` through a real SDK tracker. These are UTC daily counts of views, not unique visitors. The population digest pins the common filter definition (`en.wikipedia`, `TypeScript`, `all-access`, `user`, `daily`), not an assertion that identical people visited on both days. See [the real-data report](docs/real-data.md) for provenance and limits.
 
-Example observation input for `record`:
-
-```json
-{
-  "quantity": {
-    "quantity_id": "elapsed",
-    "value": {"numerator": "120", "denominator": "1"},
-    "unit_code": "s",
-    "semantic_kind": "elapsed_latency",
-    "subject_ref": "checkout-endpoint",
-    "population_key": "requests-release-1",
-    "population_digest": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-    "time_window": "2026-11-05T00:00Z/2026-11-06T00:00Z",
-    "acquisition": "reported",
-    "observed_at": "2026-11-06T00:00:00Z",
-    "provenance": [{"item_id":"receipt-1","item_hash":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb","field_pointer":"/description"}],
-    "notes": "Reported endpoint latency; replace example digests with actual source identities."
-  }
-}
-```
-
-An unknown value is `null` with `unknown_reason`. Optional `uncertainty` has exact `lower` and `upper` fractions containing the declared value. Corrections append a new identity with `supersedes` and `correction_reason`. Old observations and replay keys remain intact.
+Use `Z` or a numeric offset for `observed_at` and `reviewed_at`. An unknown value is `null` with `unknown_reason`. Optional `uncertainty` has exact `lower` and `upper` fractions containing the declared value. Corrections append a new identity with `supersedes` and `correction_reason`. Old observations and replay keys remain intact.
 
 `unit convert`, `unit compare`, `unit explain` and `unit packet` declare host read surfaces and accept `--output-budget`. Packet also accepts `--output-limit` (1–100) and the package `--cursor`. Unit protects the complete evidence in each producer envelope and refuses generic projections and conflicting native/package options. The host refuses package cursors passed to `--output-cursor` before dispatch. Native producer continuation remains a tracked SDK blocker. SDK callers use the `cursor` input directly. A cursor binds the owner revision and query. Changed data returns `stale_cursor`. Page size defaults to 20 and is an upper limit: if the rows do not fit the token budget, the packet returns as many whole rows as fit and a cursor for the rest. Continue with the same limit. Default whole-envelope budget is 1,600 estimated tokens, measured as ceil(serialized UTF-8 bytes/4), with a hard 32 KiB ceiling. When `--output-budget` cannot fit a useful response, the host returns an `output_budget_exceeded` omission with retry options. A budget that is too small for one packet row, or for another command, is refused: with package `--budget`, the `output_budget` refusal reports the verified minimum usable retry budget, or `null` when narrowing the query is necessary. Safety witnesses are never trimmed. The final renderer refuses native compaction of an outer envelope.
 
@@ -79,8 +89,8 @@ import { createDirectoryHost, createQuantitySet, readQuantitySet,
   quantityPacket, envelope, fitEnvelope } from 'pm-unit';
 
 const host = createDirectoryHost('.agents/pm', 'my-agent');
-await createQuantitySet(host, {id:'ledger', op:'birth', title:'Measurements', quantity_set_key:'requests'});
-const owner = await readQuantitySet(host, 'ledger');
+await createQuantitySet(host, {id:'sdk-ledger', op:'birth', title:'SDK measurements', quantity_set_key:'requests'});
+const owner = await readQuantitySet(host, 'sdk-ledger');
 const packet = await quantityPacket(host, {id:owner.id, limit:10});
 const output = fitEnvelope(host, envelope(packet));
 ```
@@ -92,6 +102,8 @@ The exported operations are `createQuantitySet`, `recordQuantity`, `declareDomai
 `QuantitySetSchema`, `QuantityInputSchema`, `UnitCodeSchema`, `UnitResultSchema`, all request schemas, `RationalSchema`, `IntervalSchema`, `ProvenanceSchema` and `ExpressionSchema` are public strict contracts. Pure `rational`, `arithmetic`, `convert`, `order`, `digest`, `canonical`, `readState` and `evaluateQuantityExpression` have no storage dependency. `UnitRefusal` carries `{code,message,remedy,retryable,details}`. Write receipts separate the original committed result and digest from the current owner revision, and include replay status and CAS attempts.
 
 ## Reviewed semantic compatibility
+
+Check that `pm unit compare --help` includes `--declaration`. The npm release 2026.11.6 predates semantic mappings.
 
 Use a mapping when two sources use different semantic labels for the same measurement. For example, one collector may call wall-clock latency `elapsed_latency` and another `wall_duration`. This example uses a `ledger` owner with observations `elapsed` and `wall` and a `wall-clock-review` item whose body records the review. Use the actual reviewer and timestamp from that review.
 
@@ -175,7 +187,7 @@ Retain denominator witnesses and budget refusals in compressed agent context.
 
 All runtime commands and SDK functions work in a plain tracker without Git on PATH. No repository, branch, subprocess, side database or package journal is needed. Only development tasks such as commit auditing and release automation use Git. The same conformance cases run against independent directory clients and injected, access-scoped SDK clients sharing a no-Git tracker. Database and remote adapters need their own conformance runs (pm-cli issues 1399, 1587 and 1588). Missing atomicity guarantees and explicit authorization or snapshot denials return `backend_unsupported` before storage access.
 
-## Safety and first-release limits
+## Supported calculations and limits
 
 Supported units are `ms`, `s`, `min`, `h`, `m`, `cm`, `km`, `g`, `kg`, `B`, `kB`, `MB`, `GB`, `KiB`, `MiB`, `GiB`, `count`, `token`, `ratio` and `%`. Decimal (`kB`, `MB`, `GB`) and binary (`KiB`, `MiB`, `GiB`) data units are distinct and convert exactly. Fractions have at most 80 digits per component and use exact rational factors. Identity conversion returns the normalized input directly. Other conversions reduce the source/destination factor ratio before multiplying; the precision limit applies to the reduced final result, so a temporary base-unit value cannot reject an otherwise fitting conversion. No floating point value decides ordering.
 
@@ -199,7 +211,7 @@ See [real-data receipts](docs/real-data.md) and [architecture](ARCHITECTURE.md).
 | 0 | Successful read/write; diagnostic non-comparability is data |
 | 2 | Invalid input/record/version, unsupported unit, precision/capacity or budget refusal |
 | 3 | Owner or quantity not found |
-| 4 | Revision/operation/cursor conflict, contention or unsafe persisted arithmetic, including a window mismatch |
+| 4 | Revision/operation/cursor conflict, contention or refused arithmetic, including arithmetic across different windows |
 | 5 | Unsupported backend, permission/completeness failure or unknown write outcome |
 
 Native contracted host errors retain their native process exit code. A successful calculation reproduces submitted numbers; it does not verify real-world truth or freshness.

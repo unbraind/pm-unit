@@ -7,7 +7,8 @@ import { DEFAULT_UNIT_SETTINGS, validateUnitSettings } from './settings.ts';
 /** Host-owned capability evidence; method presence alone is insufficient. */
 export interface Host {
   /** Already authorized native item lifecycle port; backend selection stays host-owned. */
-  client: Pick<PmClient, 'get' | 'create' | 'update' | 'readItemRevision' | 'withExpectedItemRevisions' | 'listAllComplete'>;
+  client: Pick<PmClient, 'get' | 'create' | 'update' | 'readItemRevision' | 'withExpectedItemRevisions' | 'listAllComplete'> &
+    Partial<Pick<PmClient, 'schemaShowStatus'>>;
   /** Existing clients attest to authorization and coherent reads through the native port contract. */
   capabilities: {
     native_item_cas: boolean;
@@ -87,6 +88,7 @@ export function persistedSchemaPort(client: PmClient, dynamic = false): Host['cl
   }
   const port: Host['client'] = {
     get: client.get.bind(client), readItemRevision: client.readItemRevision.bind(client), withExpectedItemRevisions: client.withExpectedItemRevisions.bind(client), listAllComplete: client.listAllComplete.bind(client),
+    schemaShowStatus: client.schemaShowStatus.bind(client),
     /** Route a project-schema custom field through its declared SDK option. */
     create: async options => client.create(await route(options)),
     /** Preserve native locked update dispatch when using persisted directory schema. */

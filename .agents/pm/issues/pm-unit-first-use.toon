@@ -1,0 +1,27 @@
+id: pm-unit-first-use
+title: Make the first pm-unit session work
+description: "Exercise the published and packed packages through the documented setup, native tracker lifecycle, SDK and MCP."
+type: Issue
+status: open
+priority: 2
+tags: []
+created_at: "2026-12-30T02:03:31.016Z"
+updated_at: "2026-12-30T02:15:17.258Z"
+author: codex-agent
+comments[3]{created_at,author,text}:
+  "2026-12-30T02:08:04.584Z",codex-agent,"Published npm/Git and packed Bun/plain installs activated on pm 2026.12.29. The README shell treats <hash> as redirection and later examples start with missing observations. Fresh tests reproduce built-in and custom terminal writes, UTC-offset rejection and a missing-owner remedy without a lookup command. A misspelled flag fails with exit 2. CLI-created owners accept SDK writes; two simultaneous CLI appends both committed."
+  "2026-12-30T02:14:59.806Z",codex-agent,"Before the fixes, the four lifecycle, timestamp and discovery tests failed on their target assertions. With those fixes present and the original fitter left in place, the real stdio MCP test failed with outcome_unknown. After recognizing the host fitter error across bundles, all five pass. Default packet output can now page instead of returning a write-retry remedy on a read."
+  "2026-12-30T02:15:05.725Z",codex-agent,"The scratch tracker held 1,000 added tasks alongside the measurement owners. After creation stopped, the packed consumer returned one of four rows and a cursor in about two seconds with both Node and native Bun. The earlier overlapping first read hit its timeout. German text with quotes and emoji survived; a deleted item returned item_deleted with a restore remedy. The MCP operand-discovery follow-up tracks the host contract."
+files[7]{path,scope}:
+  README.md,project
+  src/api.ts,project
+  src/commands.ts,project
+  src/host.ts,project
+  src/output.ts,project
+  src/schema.ts,project
+  test/first-use.test.ts,project
+tests[1]{command,scope,provenance{author,created_at,source_kind,source_ref}}:
+  node --test --test-concurrency=2 test/first-use.test.ts,project,codex-agent,"2026-12-30T02:11:37.696Z",local_mutation,fix/first-use-1230
+docs[1]{path,scope}:
+  README.md,project
+body: ""

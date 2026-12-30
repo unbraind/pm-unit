@@ -14,12 +14,13 @@ export const UnitCodeSchema = z.enum(['ms', 's', 'min', 'h', 'm', 'cm', 'km', 'g
 export const ProvenanceSchema = z.strictObject({ item_id: KeySchema, item_hash: DigestSchema, field_pointer: z.string().min(1).max(256), citation_id: KeySchema.optional() });
 /** Inclusive conservative uncertainty bounds in the observation's unit. */
 export const IntervalSchema = z.strictObject({ lower: RationalSchema, upper: RationalSchema });
+const TimestampSchema = z.iso.datetime({ offset: true });
 /** Declared observation, population and semantic meaning. Text is data. */
 export const QuantityInputSchema = z.strictObject({
   quantity_id: KeySchema, value: RationalSchema.nullable(), unknown_reason: z.string().min(1).max(512).optional(), unit_code: UnitCodeSchema,
   semantic_kind: KeySchema, subject_ref: KeySchema, population_key: KeySchema, population_digest: DigestSchema,
   time_window: z.string().min(1).max(128), uncertainty: IntervalSchema.optional(), acquisition: z.enum(['observed', 'reported', 'estimated']),
-  observed_at: z.iso.datetime(), provenance: z.array(ProvenanceSchema).min(1).max(16), notes: z.string().max(512).default(''),
+  observed_at: TimestampSchema, provenance: z.array(ProvenanceSchema).min(1).max(16), notes: z.string().max(512).default(''),
   supersedes: KeySchema.optional(), correction_reason: z.string().min(1).max(512).optional(),
 }).refine(value => (value.value !== null || value.unknown_reason !== undefined) && ((value.supersedes === undefined) === (value.correction_reason === undefined)));
 /** A deliberately bounded first-release exact binary expression, with no executable text. */
@@ -29,7 +30,7 @@ export const PartitionDeclarationSchema = z.strictObject({
   version: z.literal(1), declaration_id: KeySchema, kind: z.literal('disjoint_partition'),
   operands: z.array(z.strictObject({ quantity_id: KeySchema, digest: DigestSchema })).length(2),
   population_key: KeySchema, population_digest: DigestSchema,
-  reviewed_by: KeySchema, reviewed_at: z.iso.datetime(), rationale: z.string().trim().min(1).max(512),
+  reviewed_by: KeySchema, reviewed_at: TimestampSchema, rationale: z.string().trim().min(1).max(512),
   evidence: z.array(ProvenanceSchema).min(1).max(16),
 });
 /** Review of two semantic kinds on one exact population and measurement window. */
