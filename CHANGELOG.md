@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 2026.12.30 - 2026-12-30
 
 ### Added
 
@@ -45,6 +45,7 @@
 
 ### Dependencies
 
+- Bump the pm-toolchain group with 2 updates ([#118](https://github.com/unbraind/pm-unit/pull/118))
 - Bump the pm-toolchain group with 2 updates ([#114](https://github.com/unbraind/pm-unit/pull/114))
 - Bump the pm-toolchain group with 2 updates ([#110](https://github.com/unbraind/pm-unit/pull/110))
 - Bump pm-changelog ([#106](https://github.com/unbraind/pm-unit/pull/106))
