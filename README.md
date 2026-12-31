@@ -68,7 +68,7 @@ Use `declare` to pin a reviewed partition or mapping and `derive` to save a form
 
 By default comparisons require the same dimension, semantic kind, subject, declared population and window. After recording `yesterday` and `today` with the same population and different windows, you can order them explicitly:
 
-```sh
+```text
 pm unit compare ledger --left yesterday --right today --across-windows --json
 ```
 
