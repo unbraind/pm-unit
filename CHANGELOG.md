@@ -1,5 +1,12 @@
 # Changelog
 
+## 2026.12.31 - 2026-12-31
+
+### Dependencies
+
+- Bump minimatch from 11.0.12 to 11.0.31 ([#122](https://github.com/unbraind/pm-unit/pull/122))
+- Bump the pm-toolchain group with 2 updates ([#121](https://github.com/unbraind/pm-unit/pull/121))
+
 ## 2026.12.30 - 2026-12-30
 
 ### Added

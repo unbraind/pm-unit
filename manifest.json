@@ -1,6 +1,6 @@
 {
   "name": "pm-unit",
-  "version": "2026.12.30",
+  "version": "2026.12.31",
   "description": "Exact quantities, units and population context for agents",
   "author": "@unbraind",
   "entry": "./dist/index.js",
