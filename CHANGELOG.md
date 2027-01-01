@@ -6,6 +6,13 @@
 
 - Closed: Verify the pm-unit npm trusted publisher and retain the first approved release provenance ([pm-unit-github-2c5788c54ae6-46](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-46.toon))
 
+### Dependencies
+
+- Bump the pm-toolchain group across 1 directory with 3 updates ([#129](https://github.com/unbraind/pm-unit/pull/129))
+- Bump unbraind/pm-github/.github/workflows/pm-github-sync.yml ([#127](https://github.com/unbraind/pm-unit/pull/127))
+- Bump jscpd ([#130](https://github.com/unbraind/pm-unit/pull/130))
+- Bump unbraind/pm-ops/.github/workflows/daily-release.yml ([#128](https://github.com/unbraind/pm-unit/pull/128))
+
 ## 2026.12.31 - 2026-12-31
 
 ### Dependencies
