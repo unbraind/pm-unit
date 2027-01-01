@@ -1,5 +1,11 @@
 # Changelog
 
+## 2027.1.1 - 2027-01-01
+
+### Closed
+
+- Closed: Verify the pm-unit npm trusted publisher and retain the first approved release provenance ([pm-unit-github-2c5788c54ae6-46](https://github.com/unbraind/pm-unit/blob/main/.agents/pm/issues/pm-unit-github-2c5788c54ae6-46.toon))
+
 ## 2026.12.31 - 2026-12-31
 
 ### Dependencies
