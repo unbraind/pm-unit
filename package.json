@@ -1,6 +1,6 @@
 {
   "name": "pm-unit",
-  "version": "2027.1.1",
+  "version": "2027.1.2",
   "description": "Exact quantities, units and population context for agents",
   "repository": {
     "type": "git",
