@@ -1,7 +1,7 @@
 import { defineExtension } from '@unbrained/pm-cli/sdk/authoring';
 import { register } from './src/commands.ts';
 /** Native quantity extension; activation contributes schema and commands only. */
-const extension = defineExtension({ name: 'pm-unit', version: "2027.1.1", description: 'Exact quantities and population context', activate: register });
+const extension = defineExtension({ name: 'pm-unit', version: "2027.1.2", description: 'Exact quantities and population context', activate: register });
 /** Activate through the native pm extension host. */
 export default extension;
 /** Portable SDK operations shared by CLI and embedding agents. */
